@@ -47,7 +47,7 @@ data class Episode(
     val display: String get() = if (title.isBlank()) label else "$label · $title"
 }
 
-/** Something the TV played (kept on each TV, never shared). */: movies with a resume position, or recently watched channels. */
+/** Something this TV played (kept on each TV, never shared): movies with a resume position, or recently watched channels. */
 data class HistoryItem(
     val url: String,
     val name: String,
