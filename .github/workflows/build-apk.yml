@@ -1,0 +1,52 @@
+name: Build APKs
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          problem-matcher: true
+
+      # Optional: if you set these repository secrets, they override db.properties
+      - name: Write DB config from secrets
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+        run: |
+          if [ -n "$DB_HOST" ]; then
+            printf 'DB_HOST=%s\nDB_PORT=%s\nDB_NAME=%s\nDB_USER=%s\nDB_PASS=%s\n' \
+              "$DB_HOST" "${DB_PORT:-3306}" "$DB_NAME" "$DB_USER" "$DB_PASS" > db.properties
+          fi
+          test -f db.properties || { echo "db.properties missing and no DB_* secrets set"; exit 1; }
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Uploading through the GitHub web page drops the executable flag, so set it here
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Build TV + Mobile APKs
+        run: ./gradlew :tv:assembleDebug :mobile:assembleDebug --no-daemon
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: smart-tv-apks
+          path: |
+            tv/build/outputs/apk/debug/*.apk
+            mobile/build/outputs/apk/debug/*.apk

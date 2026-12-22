@@ -1,3 +1,58 @@
-# IPTV
+# Smart TV — IPTV Android TV app + Mobile Controller
 
-Initial repository setup for Zip2Git.
+Two Android apps that share one MySQL database:
+
+| App | Module | Package | What it does |
+|---|---|---|---|
+| **Smart TV** (Android TV / Google TV) | `:tv` | `com.iptvsuite.tv` | Home screen with **Movies & Videos** row + **Favourite Channels** grid, search, full-screen player (OK = play/pause, BACK = home) |
+| **Smart TV Controller** (phone/tablet) | `:mobile` | `com.iptvsuite.mobile` | Add/remove IPTV links · star favourite channels · add/edit/delete movie links · change every TV setting |
+| shared | `:core` | `com.iptvsuite.core` | MySQL (JDBC) layer, M3U parser, models, icons |
+
+Tables are created automatically on first launch (see `schema.sql`), and the default playlist
+`https://iptv-org.github.io/iptv/index.m3u` is added for you.
+
+The TV app re-syncs with the database every time it is shown and every 60 seconds, so changes made on the phone appear on the TV by themselves.
+
+## Build the APKs on GitHub (no Android Studio needed)
+
+1. Create a **private** GitHub repository and upload everything in this folder (keep `.github/` and the `gradle/` folder).
+2. Open the **Actions** tab → **Build APKs** → *Run workflow* (it also runs on every push).
+3. When it finishes, download the **smart-tv-apks** artifact: `tv-debug.apk` and `mobile-debug.apk`.
+
+`db.properties` holds your database login and is compiled into the apps. It is in `.gitignore`; if you push with git instead of the web uploader, add repository **Secrets** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS` and the workflow will create the file for you.
+
+## Build locally (Android Studio)
+
+Open this folder in Android Studio (Koala or newer, JDK 17) → *Build ▸ Build APK(s)* for `tv` and `mobile`,
+or run `./gradlew :tv:assembleDebug :mobile:assembleDebug`.
+
+## Install on the TV
+
+- Enable *Developer options ▸ USB/ADB debugging* on the TV, then `adb connect <tv-ip>:5555` and `adb install tv-debug.apk`; or
+- copy the APK to a USB stick / use the *Downloader* app and open it on the TV.
+
+## How the two apps work together
+
+**Smart TV Controller (phone) = admin.** Only you use it, to add and manage content: IPTV links, favourite channel lists, movies, web series (seasons + episodes), and the look/limits/language settings of the TV app. It can also play any channel, movie or episode to test that the link works.
+
+**Smart TV (TV) = viewer app.** Any number of people can install it on their own TV. Each TV only *reads* the shared MySQL database, checks one tiny revision number every 30 seconds to notice admin changes, and keeps its own watch history ("Continue watching", resume positions) on the TV itself — so viewers never affect each other.
+
+## Features
+
+**TV:** transparent header · hero background that follows the focused title · Continue watching · Recently watched channels · movie / web-series page with rating, description, Resume / Start over, seasons and episodes (auto-plays the next episode) · one row per custom channel list · search · clock · player options (▲): audio language, subtitles, aspect ratio, speed, sleep timer · channel zapping.
+**Phone (admin):** Xtream Codes login or M3U links · custom channel lists · test player for channels/movies/episodes (gear button = audio & subtitles) · web series with seasons, episodes and *bulk add* (paste many links) · TMDB auto-fill for posters/ratings/descriptions (your own free key, stored on the phone) · limits · default audio/subtitle language · colours, titles, rows.
+
+## TV remote keys
+
+Home: D-pad to browse, **OK** to open/play, up for the search box. Player: **OK / Play-Pause**, **BACK** returns (closes the options panel first).
+Movies/episodes: **◀ ▶** = 10 s (double-tap 5 min), **CH+/CH−** = next/previous episode, position remembered. Live: **◀ ▶** or CH+/CH− = previous/next favourite. **▲ / MENU** opens options.
+
+## Notes
+
+- Movie links must be direct streams (MP4, MKV, HLS `.m3u8`, DASH). YouTube/Netflix page links are not playable.
+- Live channels from public playlists go offline often — the player shows "This stream isn't available" and OK retries.
+- **Security:** the database password is inside the APKs, so anyone with the APK can extract it. Fine for personal use; for anything you distribute, put a small PHP/REST API in front of MySQL and replace `core/.../Repo.kt` with HTTP calls.
+- Free MySQL hosts allow few simultaneous connections, so the apps open one short connection per operation.
+- Existing databases are upgraded automatically (new columns and tables are added on first launch).
+- Audio tracks the TV cannot decode (some AC3/DTS files) are listed as "not supported on this TV"; supporting them needs an extra FFmpeg decoder build.
+- Not included (compared with big IPTV players): profiles/PIN, TV guide/catch-up, skip-intro, IMDb/Rotten Tomatoes, Xtream movie/series browsing.

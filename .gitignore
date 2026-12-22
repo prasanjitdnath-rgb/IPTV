@@ -1,0 +1,11 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+# Database credentials – never commit these. CI writes this file from GitHub Secrets.
+/db.properties
