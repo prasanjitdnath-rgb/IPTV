@@ -1,13 +1,16 @@
 package com.iptvsuite.tv
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -62,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.iptvsuite.core.Channel
+import com.iptvsuite.core.DEFAULT_LIST
 import com.iptvsuite.core.HistoryItem
 import com.iptvsuite.core.TvSettings
 import com.iptvsuite.core.VideoItem
@@ -71,7 +75,9 @@ import java.util.Date
 import java.util.Locale
 import com.iptvsuite.core.R as CoreR
 
-private const val COLUMNS = 6
+private const val COLUMNS = 5
+
+private enum class HomeTab(val label: String) { HOME("Home"), MOVIES("Movies"), SERIES("Web Series"), LIVE("Live TV") }
 
 private data class HeroInfo(val title: String, val meta: String, val description: String, val imageUrl: String)
 
@@ -110,12 +116,27 @@ fun HomeScreen(
     val accent = remember(s.accentColor) { parseAccent(s.accentColor) }
     var query by remember { mutableStateOf("") }
     var hero by remember { mutableStateOf<HeroInfo?>(null) }
+    var tabChoice by remember { mutableStateOf(HomeTab.HOME) }
 
-    val movies = remember(st.videos, query, s.maxMovies) {
+    val hasSeries = st.videos.any { it.isSeries }
+    val tabs = remember(s.showMovies, s.showChannels, hasSeries) {
+        buildList {
+            add(HomeTab.HOME)
+            if (s.showMovies) add(HomeTab.MOVIES)
+            if (s.showMovies && hasSeries) add(HomeTab.SERIES)
+            if (s.showChannels) add(HomeTab.LIVE)
+        }
+    }
+    val tab = if (tabChoice in tabs) tabChoice else HomeTab.HOME
+    val home = tab == HomeTab.HOME
+
+    val videos = remember(st.videos, query, s.maxMovies) {
         st.videos
             .let { if (s.maxMovies > 0) it.take(s.maxMovies) else it }
             .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
     }
+    val movieItems = remember(videos) { videos.filter { !it.isSeries } }
+    val seriesItems = remember(videos) { videos.filter { it.isSeries } }
     val channels = remember(st.favorites, query, s.maxFavorites) {
         st.favorites
             .let { if (s.maxFavorites > 0) it.take(s.maxFavorites) else it }
@@ -132,12 +153,19 @@ fun HomeScreen(
     }
     val lists = remember(channels) { channels.groupBy { it.listName } }
 
-    val firstSection = when {
-        s.showMovies && continueItems.isNotEmpty() -> "continue"
-        s.showMovies && movies.isNotEmpty() -> "movies"
-        s.showChannels && recentChannels.isNotEmpty() -> "recent"
-        else -> "lists"
-    }
+    val showContinue = home && s.showMovies && continueItems.isNotEmpty()
+    val showMovies = s.showMovies && (tab == HomeTab.MOVIES || (home && (movieItems.isNotEmpty() || seriesItems.isEmpty())))
+    val showSeries = s.showMovies && seriesItems.isNotEmpty() && (tab == HomeTab.SERIES || home)
+    val showRecent = s.showChannels && recentChannels.isNotEmpty() && (home || tab == HomeTab.LIVE)
+    val showLists = s.showChannels && (home || tab == HomeTab.LIVE)
+
+    val firstSection = listOf(
+        "continue" to showContinue,
+        "movies" to (showMovies && movieItems.isNotEmpty()),
+        "series" to showSeries,
+        "recent" to showRecent,
+        "lists" to (showLists && channels.isNotEmpty()),
+    ).firstOrNull { it.second }?.first ?: ""
     val firstFocus = remember { FocusRequester() }
 
     LaunchedEffect(st.loaded) {
@@ -148,19 +176,17 @@ fun HomeScreen(
     }
 
     val defaultHero = remember(st.videos, s.appTitle) {
-        st.videos.firstOrNull()?.hero() ?: HeroInfo(s.appTitle, "Live TV  •  Movies  •  Channels", "", "")
+        st.videos.firstOrNull()?.hero() ?: HeroInfo(s.appTitle, "Live TV  •  Movies  •  Web Series", "", "")
     }
     val shown = hero ?: defaultHero
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Palette.bgTop, Palette.bgBottom)))) {
         val compact = maxHeight < 480.dp   // phones / small screens: smaller cards, no hero text
+
         // background art follows the focused title
         Crossfade(targetState = shown.imageUrl, label = "heroBg") { url ->
             if (url.isNotBlank()) {
-                AsyncImage(
-                    model = url, contentDescription = null, contentScale = ContentScale.Crop,
-                    alpha = 0.5f, modifier = Modifier.fillMaxSize(),
-                )
+                AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.5f, modifier = Modifier.fillMaxSize())
             }
         }
         Box(
@@ -172,14 +198,10 @@ fun HomeScreen(
                 )
             )
         )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0.3f to Color.Transparent, 1f to Palette.bgBottom)
-            )
-        )
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Palette.bgBottom)))
 
         Column(Modifier.fillMaxSize()) {
-            TopBar(s, accent, query) { query = it }
+            TopBar(s, accent, tabs, tab, { tabChoice = it }, query) { query = it }
 
             when {
                 !st.loaded && st.error == null -> CenterBox { CircularProgressIndicator(color = accent) }
@@ -191,7 +213,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 0.dp, bottom = 56.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (s.showMovies && continueItems.isNotEmpty()) {
+                        if (showContinue) {
                             item(key = "cont-h") { SectionHeader("Continue watching", continueItems.size, accent) }
                             item(key = "cont") {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 14.dp)) {
@@ -202,17 +224,17 @@ fun HomeScreen(
                             }
                         }
 
-                        if (s.showMovies) {
-                            item(key = "movies-h") { SectionHeader(s.moviesTitle, movies.size, accent) }
+                        if (showMovies) {
+                            item(key = "movies-h") { SectionHeader(s.moviesTitle, movieItems.size, accent) }
                             item(key = "movies") {
-                                if (movies.isEmpty()) {
+                                if (movieItems.isEmpty()) {
                                     EmptyHint(
                                         if (query.isBlank()) "No movies yet" else "No movies match \"$query\"",
-                                        if (query.isBlank()) "Add videos from the Smart TV Controller app on your phone." else "Try a different search.",
+                                        if (query.isBlank()) "Add videos from the Smart TV Controller app." else "Try a different search.",
                                     )
                                 } else {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 14.dp)) {
-                                        itemsIndexed(movies, key = { _, m -> m.id }) { i, m ->
+                                        itemsIndexed(movieItems, key = { _, m -> m.id }) { i, m ->
                                             PosterCard(m, compact, if (firstSection == "movies" && i == 0) firstFocus else null, { hero = m.hero() }) { onOpenVideo(m) }
                                         }
                                     }
@@ -220,19 +242,30 @@ fun HomeScreen(
                             }
                         }
 
-                        if (s.showChannels && recentChannels.isNotEmpty()) {
-                            item(key = "recent-h") { SectionHeader("Recently watched", recentChannels.size, accent) }
-                            item(key = "recent") {
+                        if (showSeries) {
+                            item(key = "series-h") { SectionHeader("Web Series", seriesItems.size, accent) }
+                            item(key = "series") {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 14.dp)) {
-                                    itemsIndexed(recentChannels, key = { _, h -> h.url }) { i, h ->
-                                        val ch = h.asChannel()
-                                        ChannelTile(ch, Modifier.width(168.dp), if (firstSection == "recent" && i == 0) firstFocus else null, { hero = ch.hero() }) { onPlayHistory(h) }
+                                    itemsIndexed(seriesItems, key = { _, m -> m.id }) { i, m ->
+                                        PosterCard(m, compact, if (firstSection == "series" && i == 0) firstFocus else null, { hero = m.hero() }) { onOpenVideo(m) }
                                     }
                                 }
                             }
                         }
 
-                        if (s.showChannels) {
+                        if (showRecent) {
+                            item(key = "recent-h") { SectionHeader("Recently watched", recentChannels.size, accent) }
+                            item(key = "recent") {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 14.dp)) {
+                                    itemsIndexed(recentChannels, key = { _, h -> h.url }) { i, h ->
+                                        val ch = h.asChannel()
+                                        ChannelCard(ch, 0, accent, Modifier.width(190.dp), if (firstSection == "recent" && i == 0) firstFocus else null, { hero = ch.hero() }) { onPlayHistory(h) }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (showLists) {
                             if (lists.isEmpty()) {
                                 item(key = "ch-h") { SectionHeader(s.channelsTitle, 0, accent) }
                                 item(key = "ch-empty") {
@@ -244,17 +277,17 @@ fun HomeScreen(
                             } else {
                                 lists.entries.forEachIndexed { li, entry ->
                                     val listName = entry.key
-                                    val title = if (listName == com.iptvsuite.core.DEFAULT_LIST) s.channelsTitle else listName
+                                    val title = if (listName == DEFAULT_LIST) s.channelsTitle else listName
                                     item(key = "lh-$listName") { SectionHeader(title, entry.value.size, accent) }
                                     val rows = entry.value.chunked(COLUMNS)
                                     itemsIndexed(rows, key = { ri, _ -> "l-$listName-$ri" }) { ri, row ->
                                         Row(
-                                            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                                         ) {
                                             row.forEachIndexed { ci, ch ->
-                                                ChannelTile(
-                                                    ch, Modifier.weight(1f),
+                                                ChannelCard(
+                                                    ch, ri * COLUMNS + ci + 1, accent, Modifier.weight(1f),
                                                     if (firstSection == "lists" && li == 0 && ri == 0 && ci == 0) firstFocus else null,
                                                     { hero = ch.hero() },
                                                 ) { onPlayChannel(ch) }
@@ -272,43 +305,77 @@ fun HomeScreen(
     }
 }
 
-// ───────────────────────── top bar + hero ─────────────────────────
+// ───────────────────────── header ─────────────────────────
 
 @Composable
-private fun TopBar(s: TvSettings, accent: Color, query: String, onQuery: (String) -> Unit) {
-    // transparent header: only a soft dark fade so text stays readable over the artwork
+private fun TopBar(
+    s: TvSettings, accent: Color,
+    tabs: List<HomeTab>, selected: HomeTab, onTab: (HomeTab) -> Unit,
+    query: String, onQuery: (String) -> Unit,
+) {
+    // transparent header: logo + title, section tabs, search and clock; only a soft fade behind it
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Palette.bgTop.copy(alpha = 0.78f), Color.Transparent)))
-            .padding(start = 48.dp, end = 48.dp, top = 14.dp, bottom = 18.dp),
+            .background(Brush.verticalGradient(listOf(Palette.bgTop.copy(alpha = 0.82f), Color.Transparent)))
+            .padding(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (s.logoUrl.isNotBlank()) {
             AsyncImage(
                 model = s.logoUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)),
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)),
             )
         } else {
-            Image(painter = painterResource(CoreR.drawable.pj_logo), contentDescription = "Logo", modifier = Modifier.size(56.dp))
+            Image(painter = painterResource(CoreR.drawable.pj_logo), contentDescription = "Logo", modifier = Modifier.size(46.dp))
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
-            s.appTitle, color = Palette.textPrimary, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            s.appTitle, color = Palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp),
         )
-        Spacer(Modifier.weight(1f))
-        if (s.showClock) {
-            Clock()
-            Spacer(Modifier.width(28.dp))
+        Spacer(Modifier.width(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            tabs.forEach { t -> TabChip(t.label, t == selected, accent) { onTab(t) } }
         }
-        SearchPill(query, onQuery, accent, Modifier.width(400.dp))
+        Spacer(Modifier.weight(1f))
+        SearchPill(query, onQuery, accent)
+        if (s.showClock) {
+            Spacer(Modifier.width(22.dp))
+            Clock()
+        }
+    }
+}
+
+@Composable
+private fun TabChip(label: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        Modifier
+            .clip(shape)
+            .background(if (focused) Color.White.copy(alpha = 0.2f) else Color.Transparent)
+            .border(if (focused) 2.dp else 0.dp, if (focused) Color.White.copy(alpha = 0.7f) else Color.Transparent, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            label,
+            color = if (selected || focused) Color.White else Palette.textMuted,
+            fontSize = 17.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.height(3.dp).width(if (selected) 24.dp else 0.dp).clip(RoundedCornerShape(2.dp)).background(accent))
     }
 }
 
 @Composable
 private fun HeroText(h: HeroInfo) {
-    Column(Modifier.padding(horizontal = 48.dp, vertical = 10.dp).fillMaxWidth(0.62f).height(128.dp)) {
+    Column(Modifier.padding(horizontal = 48.dp, vertical = 8.dp).fillMaxWidth(0.62f).height(128.dp)) {
         Text(h.title, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (h.meta.isNotBlank()) {
             Text(h.meta, color = Palette.textMuted, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 2.dp))
@@ -331,29 +398,34 @@ private fun Clock() {
             delay(15_000)
         }
     }
-    Text(time, color = Palette.textMuted, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+    Text(time, color = Palette.textMuted, fontSize = 18.sp, fontWeight = FontWeight.Medium)
 }
 
+/** Glass search field that grows when focused. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun SearchPill(query: String, onChange: (String) -> Unit, accent: Color, modifier: Modifier) {
+private fun SearchPill(query: String, onChange: (String) -> Unit, accent: Color) {
     var focused by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(24.dp)
+    val width by animateDpAsState(if (focused || query.isNotEmpty()) 340.dp else 210.dp, label = "searchWidth")
     Row(
-        modifier
-            .height(50.dp)
+        Modifier
+            .width(width)
+            .height(46.dp)
             .clip(shape)
             .background(Color.White.copy(alpha = if (focused) 0.26f else 0.14f))
             .border(if (focused) 3.dp else 1.dp, if (focused) accent else Color.White.copy(alpha = 0.28f), shape)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(painterResource(CoreR.drawable.ic_search), null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
         BasicTextField(
             value = query,
             onValueChange = onChange,
             singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
+            textStyle = TextStyle(color = Color.White, fontSize = 17.sp),
             cursorBrush = SolidColor(Color.White),
             modifier = Modifier
                 .weight(1f)
@@ -365,12 +437,11 @@ private fun SearchPill(query: String, onChange: (String) -> Unit, accent: Color,
                 },
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text("Search movies & channels…", color = Color.White.copy(alpha = 0.6f), fontSize = 18.sp)
+                    if (query.isEmpty()) Text("Search", color = Color.White.copy(alpha = 0.6f), fontSize = 17.sp, maxLines = 1)
                     inner()
                 }
             },
         )
-        Icon(painterResource(CoreR.drawable.ic_search), null, tint = Color.White, modifier = Modifier.size(26.dp))
     }
 }
 
@@ -383,7 +454,10 @@ private fun SectionHeader(title: String, count: Int, accent: Color) {
         Spacer(Modifier.width(12.dp))
         Text(title, color = Palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(12.dp))
-        Text("$count", color = Palette.textMuted, fontSize = 17.sp)
+        Text(
+            "$count", color = Palette.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 9.dp, vertical = 2.dp),
+        )
     }
 }
 
@@ -486,37 +560,61 @@ private fun ContinueCard(h: HistoryItem, accent: Color, compact: Boolean, focusR
     }
 }
 
+/**
+ * Channel card: glass surface, logo on a soft light plate (so dark and coloured logos both read),
+ * channel number, live dot, and name + category underneath. Focus adds an accent ring and a play button.
+ */
 @Composable
-private fun ChannelTile(ch: Channel, modifier: Modifier, focusRequester: FocusRequester?, onFocused: () -> Unit, onClick: () -> Unit) {
-    FocusCard(modifier.aspectRatio(1.5f), RoundedCornerShape(14.dp), onClick, focusRequester, onFocused) { focused ->
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Palette.cardTop, Palette.cardBottom))))
-        if (ch.logoUrl.isNotBlank()) {
-            AsyncImage(
-                model = ch.logoUrl, contentDescription = ch.name, contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 38.dp),
-            )
-        } else {
-            Text(
-                ch.name.take(1).uppercase(), color = Color.White.copy(alpha = 0.85f), fontSize = 40.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.Center).padding(bottom = 22.dp),
-            )
-        }
-        Row(
-            Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFFE53935)).padding(horizontal = 7.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) { Text("LIVE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-        if (focused) {
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(8.dp).size(30.dp).clip(CircleShape).background(Color(0xFF2D7BFF)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(painterResource(CoreR.drawable.ic_play), null, tint = Color.White, modifier = Modifier.size(18.dp)) }
-        }
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xB3040A1C))
-                .padding(horizontal = 10.dp, vertical = 7.dp)
-        ) {
-            Text(ch.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun ChannelCard(
+    ch: Channel, number: Int, accent: Color, modifier: Modifier,
+    focusRequester: FocusRequester?, onFocused: () -> Unit, onClick: () -> Unit,
+) {
+    FocusCard(
+        modifier.aspectRatio(1.3f), RoundedCornerShape(16.dp), onClick, focusRequester, onFocused,
+        borderColor = accent,
+    ) { focused ->
+        Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = if (focused) 0.18f else 0.08f)))
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xFFF6F8FF), Color(0xFFDCE4F5)))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (ch.logoUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = ch.logoUrl, contentDescription = ch.name, contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(10.dp),
+                        )
+                    } else {
+                        Text(ch.name.take(1).uppercase(), color = Color(0xFF16306F), fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    if (focused) {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.94f)),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(painterResource(CoreR.drawable.ic_play), null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+                    }
+                }
+                if (number > 0) {
+                    Text(
+                        "%02d".format(number), color = Color(0xFF16306F), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(5.dp))
+                            .background(Color.White.copy(alpha = 0.85f)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(8.dp).size(9.dp).clip(CircleShape).background(Color(0xFFE53935))
+                )
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(ch.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = ch.groups.firstOrNull().orEmpty()
+                Text(
+                    if (sub.isNotBlank()) sub else "Live", color = Palette.textMuted, fontSize = 11.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

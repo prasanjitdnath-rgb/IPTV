@@ -47,6 +47,7 @@ internal fun FocusCard(
     onClick: () -> Unit,
     focusRequester: FocusRequester? = null,
     onFocused: (() -> Unit)? = null,
+    borderColor: Color = Color.White,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -55,7 +56,7 @@ internal fun FocusCard(
     Box(
         base
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)
+            .border(if (focused) 3.dp else 0.dp, if (focused) borderColor else Color.Transparent, shape)
             .clip(shape)
             .onFocusChanged {
                 focused = it.isFocused

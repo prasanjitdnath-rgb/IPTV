@@ -39,8 +39,12 @@ or run `./gradlew :tv:assembleDebug :mobile:assembleDebug`.
 
 ## Features
 
-**TV:** transparent header · hero background that follows the focused title · Continue watching · Recently watched channels · movie / web-series page with rating, description, Resume / Start over, seasons and episodes (auto-plays the next episode) · one row per custom channel list · search · clock · player options (▲): audio language, subtitles, aspect ratio, speed, sleep timer · channel zapping.
+**TV:** professional transparent header (logo, Home / Movies / Web Series / Live TV tabs, search, clock) · redesigned channel cards · hero background that follows the focused title · Continue watching · Recently watched channels · movie / web-series page with rating, description, Resume / Start over, seasons and episodes (auto-plays the next episode) · one row per custom channel list · search · clock · player options (▲): audio language, subtitles, aspect ratio, speed, sleep timer · channel zapping.
 **Phone (admin):** Xtream Codes login or M3U links · custom channel lists · test player for channels/movies/episodes (gear button = audio & subtitles) · web series with seasons, episodes and *bulk add* (paste many links) · TMDB auto-fill for posters/ratings/descriptions (your own free key, stored on the phone) · limits · default audio/subtitle language · colours, titles, rows.
+
+## YouTube links
+
+Paste any YouTube link (watch, youtu.be, shorts, live) as a movie, an episode or a channel URL. The apps play it with YouTube's official embedded player; the phone fills in the title and thumbnail for you. Videos whose owner disabled embedding show a message instead.
 
 ## TV remote keys
 

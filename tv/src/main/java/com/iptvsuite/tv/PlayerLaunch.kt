@@ -2,6 +2,7 @@ package com.iptvsuite.tv
 
 import android.content.Context
 import android.content.Intent
+import com.iptvsuite.core.YouTube
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -19,7 +20,10 @@ fun playerIntent(
     mediaId: Int = 0,
     queue: List<QueueItem> = emptyList(),
     queueIndex: Int = 0,
-): Intent = Intent(ctx, PlayerActivity::class.java)
+): Intent = Intent(
+    ctx,
+    if (YouTube.isYouTube(url)) YouTubeActivity::class.java else PlayerActivity::class.java,
+)
     .putExtra(PlayerActivity.EXTRA_TITLE, title)
     .putExtra(PlayerActivity.EXTRA_URL, url)
     .putExtra(PlayerActivity.EXTRA_LIVE, live)

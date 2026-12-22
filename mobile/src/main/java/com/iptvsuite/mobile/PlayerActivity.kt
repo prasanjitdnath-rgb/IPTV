@@ -22,11 +22,12 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.iptvsuite.core.YouTube
 
 /** Starts the admin test player. */
 fun openPlayer(ctx: Context, title: String, url: String, live: Boolean) {
     ctx.startActivity(
-        Intent(ctx, PlayerActivity::class.java)
+        Intent(ctx, if (YouTube.isYouTube(url)) YouTubeActivity::class.java else PlayerActivity::class.java)
             .putExtra(PlayerActivity.EXTRA_TITLE, title)
             .putExtra(PlayerActivity.EXTRA_URL, url)
             .putExtra(PlayerActivity.EXTRA_LIVE, live)

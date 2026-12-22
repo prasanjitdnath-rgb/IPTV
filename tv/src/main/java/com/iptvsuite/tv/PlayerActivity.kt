@@ -75,6 +75,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.iptvsuite.core.HistoryItem
+import com.iptvsuite.core.YouTube
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -266,6 +267,19 @@ class PlayerActivity : ComponentActivity() {
         newTitle: String, url: String, isLive: Boolean, image: String,
         restart: Boolean = false, startAt: Long = 0L,
     ) {
+        if (YouTube.isYouTube(url)) {
+            // YouTube links play in the official embedded player, in their own screen
+            flushPendingArrowSeek()
+            if (!live && videoUrl.isNotBlank()) savePlaybackPosition()
+            startActivity(
+                playerIntent(
+                    this, newTitle, url, isLive, image, startAt = startAt, restart = restart,
+                    mediaId = mediaId, queue = queue, queueIndex = queueIndex,
+                )
+            )
+            finish()
+            return
+        }
         val exo = player ?: return
         if (!live && videoUrl.isNotBlank() && videoUrl != url) savePlaybackPosition()
         flushPendingArrowSeek()

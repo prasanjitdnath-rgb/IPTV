@@ -82,6 +82,7 @@ import com.iptvsuite.core.IptvSource
 import com.iptvsuite.core.TmdbHit
 import com.iptvsuite.core.TvSettings
 import com.iptvsuite.core.VideoItem
+import com.iptvsuite.core.YouTube
 import kotlinx.coroutines.delay
 import java.net.URLEncoder
 import com.iptvsuite.core.R as CoreR
@@ -465,6 +466,14 @@ private fun VideoDialog(initial: VideoItem, vm: MainViewModel, onDismiss: () -> 
     val videoOk = video.trim().startsWith("http://") || video.trim().startsWith("https://")
     val valid = name.isNotBlank() && (kind == KIND_SERIES || videoOk)
 
+    // pasting a YouTube link fills in the title and thumbnail automatically
+    LaunchedEffect(video) {
+        val id = YouTube.extractId(video) ?: return@LaunchedEffect
+        delay(500)
+        if (image.isBlank()) image = YouTube.thumbnail(id)
+        if (name.isBlank()) YouTube.fetchTitle(video)?.let { name = it }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial.id == 0) "Add video" else "Edit video") },
@@ -509,9 +518,12 @@ private fun VideoDialog(initial: VideoItem, vm: MainViewModel, onDismiss: () -> 
                 )
                 if (kind == KIND_MOVIE) {
                     OutlinedTextField(
-                        video, { video = it }, label = { Text("Video play URL") }, singleLine = true,
+                        video, { video = it }, label = { Text("Video play URL (direct link or YouTube)") }, singleLine = true,
                         isError = video.isNotBlank() && !videoOk,
-                        supportingText = { if (video.isNotBlank() && !videoOk) Text("Must start with http:// or https://") },
+                        supportingText = {
+                            if (video.isNotBlank() && !videoOk) Text("Must start with http:// or https://")
+                            else if (YouTube.isYouTube(video)) Text("YouTube link detected")
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
@@ -896,6 +908,11 @@ private fun EpisodeDialog(initial: Episode, onDismiss: () -> Unit, onSave: (Epis
     val s = season.toIntOrNull() ?: 0
     val n = number.toIntOrNull() ?: 0
     val urlOk = url.trim().startsWith("http://") || url.trim().startsWith("https://")
+    LaunchedEffect(url) {
+        if (YouTube.extractId(url) == null) return@LaunchedEffect
+        delay(500)
+        if (title.isBlank()) YouTube.fetchTitle(url)?.let { title = it }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial.id == 0) "Add episode" else "Edit episode") },
