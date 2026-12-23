@@ -109,6 +109,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_MEDIA_ID = "media_id"
         const val EXTRA_QUEUE = "queue"
         const val EXTRA_QUEUE_INDEX = "queue_index"
+        const val EXTRA_TRAILER = "trailer"
         private const val TAG = "PlayerActivity"
         private const val SEEK_INTERVAL_MS = 5 * 60 * 1000L
         private const val FINE_SEEK_INTERVAL_MS = 10_000L

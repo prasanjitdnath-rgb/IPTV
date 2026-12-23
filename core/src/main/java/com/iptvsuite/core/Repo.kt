@@ -34,7 +34,13 @@ object Repo {
              rating VARCHAR(10) NOT NULL DEFAULT '',
              release_year VARCHAR(8) NOT NULL DEFAULT '',
              backdrop_url VARCHAR(1000) NOT NULL DEFAULT '',
-             kind VARCHAR(10) NOT NULL DEFAULT 'movie'
+             kind VARCHAR(10) NOT NULL DEFAULT 'movie',
+             trailer_url VARCHAR(500) NOT NULL DEFAULT '',
+             runtime VARCHAR(20) NOT NULL DEFAULT '',
+             certificate VARCHAR(20) NOT NULL DEFAULT '',
+             genres VARCHAR(150) NOT NULL DEFAULT '',
+             imdb_id VARCHAR(20) NOT NULL DEFAULT '',
+             cast_names VARCHAR(255) NOT NULL DEFAULT ''
            ) ENGINE=InnoDB DEFAULT CHARSET=utf8""",
         """CREATE TABLE IF NOT EXISTS app_settings (
              k VARCHAR(64) NOT NULL PRIMARY KEY,
@@ -59,6 +65,12 @@ object Repo {
         "ALTER TABLE media_items ADD COLUMN release_year VARCHAR(8) NOT NULL DEFAULT ''",
         "ALTER TABLE media_items ADD COLUMN backdrop_url VARCHAR(1000) NOT NULL DEFAULT ''",
         "ALTER TABLE media_items ADD COLUMN kind VARCHAR(10) NOT NULL DEFAULT 'movie'",
+        "ALTER TABLE media_items ADD COLUMN trailer_url VARCHAR(500) NOT NULL DEFAULT ''",
+        "ALTER TABLE media_items ADD COLUMN runtime VARCHAR(20) NOT NULL DEFAULT ''",
+        "ALTER TABLE media_items ADD COLUMN certificate VARCHAR(20) NOT NULL DEFAULT ''",
+        "ALTER TABLE media_items ADD COLUMN genres VARCHAR(150) NOT NULL DEFAULT ''",
+        "ALTER TABLE media_items ADD COLUMN imdb_id VARCHAR(20) NOT NULL DEFAULT ''",
+        "ALTER TABLE media_items ADD COLUMN cast_names VARCHAR(255) NOT NULL DEFAULT ''",
     )
 
     // The connection is utf8 (3-byte); strip 4-byte characters (emoji) so inserts never fail.
@@ -125,7 +137,7 @@ object Repo {
     private fun readVideos(c: Connection): List<VideoItem> =
         c.createStatement().use { st ->
             st.executeQuery(
-                "SELECT id, name, image_url, video_url, description, rating, release_year, backdrop_url, kind FROM media_items ORDER BY id DESC"
+                "SELECT id, name, image_url, video_url, description, rating, release_year, backdrop_url, kind, trailer_url, runtime, certificate, genres, imdb_id, cast_names FROM media_items ORDER BY id DESC"
             ).use { rs ->
                 val out = ArrayList<VideoItem>()
                 while (rs.next()) {
@@ -134,6 +146,9 @@ object Repo {
                             rs.getInt(1), rs.getString(2) ?: "", rs.getString(3) ?: "", rs.getString(4) ?: "",
                             rs.getString(5) ?: "", rs.getString(6) ?: "", rs.getString(7) ?: "", rs.getString(8) ?: "",
                             rs.getString(9) ?: KIND_MOVIE,
+                            trailerUrl = rs.getString(10) ?: "", runtime = rs.getString(11) ?: "",
+                            certificate = rs.getString(12) ?: "", genres = rs.getString(13) ?: "",
+                            imdbId = rs.getString(14) ?: "", cast = rs.getString(15) ?: "",
                         )
                     )
                 }
@@ -228,17 +243,20 @@ object Repo {
 
     /** id == 0 inserts a new item, otherwise updates the existing one. */
     suspend fun saveVideo(v: VideoItem) = mutate { c ->
+        val cols = "name, image_url, video_url, description, rating, release_year, backdrop_url, kind, trailer_url, runtime, certificate, genres, imdb_id, cast_names"
         val sql = if (v.id == 0) {
-            "INSERT INTO media_items(name, image_url, video_url, description, rating, release_year, backdrop_url, kind) VALUES(?, ?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO media_items($cols) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         } else {
-            "UPDATE media_items SET name = ?, image_url = ?, video_url = ?, description = ?, rating = ?, release_year = ?, backdrop_url = ?, kind = ? WHERE id = ?"
+            "UPDATE media_items SET " + cols.split(", ").joinToString(", ") { "$it = ?" } + " WHERE id = ?"
         }
         c.prepareStatement(sql).use { ps ->
             ps.setString(1, v.name.clean(255)); ps.setString(2, v.imageUrl.clean(1000)); ps.setString(3, v.videoUrl.clean(1000))
             ps.setString(4, v.description.clean(1000)); ps.setString(5, v.rating.clean(10))
             ps.setString(6, v.year.clean(8)); ps.setString(7, v.backdropUrl.clean(1000))
             ps.setString(8, if (v.kind == KIND_SERIES) KIND_SERIES else KIND_MOVIE)
-            if (v.id != 0) ps.setInt(9, v.id)
+            ps.setString(9, v.trailerUrl.clean(500)); ps.setString(10, v.runtime.clean(20)); ps.setString(11, v.certificate.clean(20))
+            ps.setString(12, v.genres.clean(150)); ps.setString(13, v.imdbId.clean(20)); ps.setString(14, v.cast.clean(255))
+            if (v.id != 0) ps.setInt(15, v.id)
             ps.executeUpdate()
         }
     }

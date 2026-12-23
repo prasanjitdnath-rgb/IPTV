@@ -84,6 +84,7 @@ class YouTubeActivity : ComponentActivity() {
     private var queue: List<QueueItem> = emptyList()
     private var queueIndex = 0
     private var ticks = 0
+    private var noHistory = false   // trailers are not added to Continue watching
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,6 +97,7 @@ class YouTubeActivity : ComponentActivity() {
         progressStore = PlaybackProgressStore.getInstance(applicationContext)
         accent = parseAccent(intent.getStringExtra(PlayerActivity.EXTRA_ACCENT).orEmpty())
         mediaId = intent.getIntExtra(PlayerActivity.EXTRA_MEDIA_ID, 0)
+        noHistory = intent.getBooleanExtra(PlayerActivity.EXTRA_TRAILER, false)
         queueIndex = intent.getIntExtra(PlayerActivity.EXTRA_QUEUE_INDEX, 0)
         queue = try {
             val a = JSONArray(intent.getStringExtra(PlayerActivity.EXTRA_QUEUE).orEmpty())
@@ -210,13 +212,13 @@ class YouTubeActivity : ComponentActivity() {
     }
 
     private fun saveProgress() {
-        if (live || position <= 0f) return
+        if (noHistory || live || position <= 0f) return
         try { progressStore.savePosition(videoUrl, (position * 1000).toLong()) } catch (e: SQLiteException) { Log.e("YouTubeActivity", "progress", e) }
         record()
     }
 
     private fun record() {
-        if (videoUrl.isBlank()) return
+        if (noHistory || videoUrl.isBlank()) return
         LocalHistory.upsert(
             applicationContext,
             HistoryItem(

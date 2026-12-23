@@ -79,7 +79,7 @@ import com.iptvsuite.core.KIND_SERIES
 import com.iptvsuite.core.DEFAULT_LIST
 import com.iptvsuite.core.HistoryItem
 import com.iptvsuite.core.IptvSource
-import com.iptvsuite.core.TmdbHit
+import com.iptvsuite.core.MediaMeta
 import com.iptvsuite.core.TvSettings
 import com.iptvsuite.core.VideoItem
 import com.iptvsuite.core.YouTube
@@ -459,7 +459,13 @@ private fun VideoDialog(initial: VideoItem, vm: MainViewModel, onDismiss: () -> 
     var year by remember { mutableStateOf(initial.year) }
     var backdrop by remember { mutableStateOf(initial.backdropUrl) }
     var kind by remember { mutableStateOf(initial.kind) }
-    var hits by remember { mutableStateOf<List<TmdbHit>>(emptyList()) }
+    var runtime by remember { mutableStateOf(initial.runtime) }
+    var cert by remember { mutableStateOf(initial.certificate) }
+    var genres by remember { mutableStateOf(initial.genres) }
+    var trailer by remember { mutableStateOf(initial.trailerUrl) }
+    var cast by remember { mutableStateOf(initial.cast) }
+    var imdbId by remember { mutableStateOf(initial.imdbId) }
+    var hits by remember { mutableStateOf<List<MediaMeta>>(emptyList()) }
     var lookupMsg by remember { mutableStateOf<String?>(null) }
     var looking by remember { mutableStateOf(false) }
 
@@ -488,19 +494,34 @@ private fun VideoDialog(initial: VideoItem, vm: MainViewModel, onDismiss: () -> 
                     enabled = name.isNotBlank() && !looking,
                     onClick = {
                         looking = true; lookupMsg = null; hits = emptyList()
-                        vm.searchTmdb(name) { result, err ->
+                        vm.searchMeta(name) { result, err ->
                             looking = false
                             hits = result.orEmpty()
-                            lookupMsg = err ?: if (result.isNullOrEmpty()) "No matches on TMDB" else null
+                            lookupMsg = err ?: if (result.isNullOrEmpty()) "No matches found" else null
                         }
                     },
-                ) { Text(if (looking) "Searching…" else "Auto-fill from TMDB (poster, rating, description)") }
+                ) { Text(if (looking) "Working…" else "Auto-fill from IMDb / TMDB (type a title or paste an IMDb link)") }
                 lookupMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 hits.forEach { h ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
-                            name = h.title; image = h.posterUrl; backdrop = h.backdropUrl
-                            desc = h.overview; rating = h.rating; year = h.year; hits = emptyList()
+                            hits = emptyList()
+                            looking = true
+                            vm.completeMeta(h) { full, err ->
+                                looking = false
+                                if (full == null) {
+                                    lookupMsg = err ?: "Couldn't load details"
+                                } else {
+                                    name = full.title.ifBlank { name }; image = full.posterUrl.ifBlank { image }
+                                    backdrop = full.backdropUrl.ifBlank { backdrop }; desc = full.overview.ifBlank { desc }
+                                    rating = full.rating.ifBlank { rating }; year = full.year.ifBlank { year }
+                                    runtime = full.runtime.ifBlank { runtime }; cert = full.certificate.ifBlank { cert }
+                                    genres = full.genres.ifBlank { genres }; cast = full.cast.ifBlank { cast }
+                                    trailer = full.trailerUrl.ifBlank { trailer }; imdbId = full.imdbId.ifBlank { imdbId }
+                                    if (full.tmdbType == "tv") kind = KIND_SERIES
+                                    lookupMsg = null
+                                }
+                            }
                         }.padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -537,6 +558,15 @@ private fun VideoDialog(initial: VideoItem, vm: MainViewModel, onDismiss: () -> 
                     OutlinedTextField(rating, { rating = it.take(4) }, label = { Text("Rating") }, singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(year, { year = it.filter(Char::isDigit).take(4) }, label = { Text("Year") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(runtime, { runtime = it.take(20) }, label = { Text("Length") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(cert, { cert = it.take(20) }, label = { Text("Certificate") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(genres, { genres = it.take(150) }, label = { Text("Genres") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    trailer, { trailer = it }, label = { Text("Trailer URL (YouTube)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
+                )
                 if (image.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Thumb(image.trim(), 56, 84)
@@ -554,6 +584,8 @@ private fun VideoDialog(initial: VideoItem, vm: MainViewModel, onDismiss: () -> 
                         initial.copy(
                             name = name.trim(), imageUrl = image.trim(), videoUrl = if (kind == KIND_SERIES) "" else video.trim(), kind = kind,
                             description = desc.trim(), rating = rating.trim(), year = year.trim(), backdropUrl = backdrop,
+                            runtime = runtime.trim(), certificate = cert.trim(), genres = genres.trim(), trailerUrl = trailer.trim(),
+                            cast = cast.trim(), imdbId = imdbId.trim(),
                         )
                     )
                 },
@@ -710,6 +742,7 @@ private fun parseHex(hex: String): Color =
 private fun SettingsScreen(st: UiState, vm: MainViewModel) {
     var draft by remember(st.settings) { mutableStateOf(st.settings) }
     var tmdb by remember(st.tmdbKey) { mutableStateOf(st.tmdbKey) }
+    var omdb by remember(st.omdbKey) { mutableStateOf(st.omdbKey) }
     val hexOk = hexRegex.matches(draft.accentColor.trim())
     val changed = draft != st.settings
     val accent = parseHex(draft.accentColor)
@@ -806,16 +839,25 @@ private fun SettingsScreen(st: UiState, vm: MainViewModel) {
             ) { Text("Save to TV") }
         }
 
-        Text("Movie info (TMDB)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text("Movie info (IMDb · TMDB)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Text(
-            "Optional. With your own free API key from themoviedb.org (Settings → API), adding a video can fill in the poster, rating and description automatically. The key stays on this phone only.",
+            "Optional. Adding a video can fill in the poster, rating, length, year, certificate, genres, cast and trailer automatically. " +
+                "IMDb data comes from OMDb (free key at omdbapi.com); TMDB (free key at themoviedb.org) adds trailers and backdrops. Keys stay on this phone only.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(
-            tmdb, { tmdb = it }, label = { Text("TMDB API key") }, singleLine = true,
+            omdb, { omdb = it }, label = { Text("OMDb API key (IMDb data)") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedButton(onClick = { vm.setTmdbKey(tmdb) }, enabled = tmdb.trim() != st.tmdbKey, modifier = Modifier.padding(bottom = 24.dp)) { Text("Save key") }
+        OutlinedTextField(
+            tmdb, { tmdb = it }, label = { Text("TMDB API key (trailer, backdrop)") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedButton(
+            onClick = { vm.setOmdbKey(omdb); vm.setTmdbKey(tmdb) },
+            enabled = omdb.trim() != st.omdbKey || tmdb.trim() != st.tmdbKey,
+            modifier = Modifier.padding(bottom = 24.dp),
+        ) { Text("Save keys") }
     }
 }
 

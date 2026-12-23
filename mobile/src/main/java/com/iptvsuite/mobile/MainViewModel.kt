@@ -10,8 +10,8 @@ import com.iptvsuite.core.Episode
 import com.iptvsuite.core.IptvSource
 import com.iptvsuite.core.M3uParser
 import com.iptvsuite.core.Repo
-import com.iptvsuite.core.Tmdb
-import com.iptvsuite.core.TmdbHit
+import com.iptvsuite.core.MediaMeta
+import com.iptvsuite.core.MetaLookup
 import com.iptvsuite.core.TvSettings
 import com.iptvsuite.core.VideoItem
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -37,6 +37,7 @@ data class UiState(
     val activeList: String = DEFAULT_LIST,
     /** Your own free TMDB key, kept only on this phone. */
     val tmdbKey: String = "",
+    val omdbKey: String = "",
     val episodes: List<Episode> = emptyList(),
 )
 
@@ -47,6 +48,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         UiState(
             activeList = prefs.getString("active_list", DEFAULT_LIST) ?: DEFAULT_LIST,
             tmdbKey = prefs.getString("tmdb_key", "") ?: "",
+            omdbKey = prefs.getString("omdb_key", "") ?: "",
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -188,18 +190,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(tmdbKey = key.trim()) }
     }
 
-    /** Looks a title up on TMDB; calls back on the main thread with hits or an error message. */
-    fun searchTmdb(query: String, done: (List<TmdbHit>?, String?) -> Unit) {
-        val key = _state.value.tmdbKey
-        if (key.isBlank()) {
-            done(null, "Add your free TMDB API key in the TV Settings tab first.")
-            return
-        }
+    fun setOmdbKey(key: String) {
+        prefs.edit().putString("omdb_key", key.trim()).apply()
+        _state.update { it.copy(omdbKey = key.trim()) }
+    }
+
+    /** Searches IMDb (via OMDb) first, TMDB second. [query] may also be an IMDb link. Calls back on the main thread. */
+    fun searchMeta(query: String, done: (List<MediaMeta>?, String?) -> Unit) {
+        val st = _state.value
         viewModelScope.launch {
             try {
-                done(Tmdb.search(key, query), null)
+                done(MetaLookup.search(st.omdbKey, st.tmdbKey, query), null)
             } catch (e: Exception) {
-                done(null, e.message ?: "TMDB lookup failed")
+                done(null, e.message ?: "Lookup failed")
+            }
+        }
+    }
+
+    /** Fetches the full details (rating, runtime, certificate, cast, trailer …) for a chosen result. */
+    fun completeMeta(pick: MediaMeta, done: (MediaMeta?, String?) -> Unit) {
+        val st = _state.value
+        viewModelScope.launch {
+            try {
+                done(MetaLookup.complete(st.omdbKey, st.tmdbKey, pick), null)
+            } catch (e: Exception) {
+                done(null, e.message ?: "Lookup failed")
             }
         }
     }

@@ -8,7 +8,8 @@ import org.json.JSONObject
 /** "Continue watching" / "Recently watched" — stored on each TV, so every viewer has their own. */
 object LocalHistory {
     private const val KEY = "items"
-    private const val MAX = 40
+    private const val MAX_VOD = 10     // movies / episodes (one entry per series)
+    private const val MAX_LIVE = 10    // recently watched channels
 
     private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences("history", Context.MODE_PRIVATE)
 
@@ -31,9 +32,11 @@ object LocalHistory {
 
     @Synchronized
     fun upsert(ctx: Context, h: HistoryItem) {
-        val list = listOf(h.copy(updatedAt = System.currentTimeMillis())) + load(ctx).filter { it.url != h.url }
+        val others = load(ctx).filter { it.url != h.url && !(h.mediaId > 0 && it.mediaId == h.mediaId) }
+        val merged = listOf(h.copy(updatedAt = System.currentTimeMillis())) + others
+        val list = merged.filter { !it.live }.take(MAX_VOD) + merged.filter { it.live }.take(MAX_LIVE)
         val arr = JSONArray()
-        list.take(MAX).forEach {
+        list.sortedByDescending { it.updatedAt }.forEach {
             arr.put(
                 JSONObject().put("url", it.url).put("name", it.name).put("image", it.imageUrl).put("live", it.live)
                     .put("pos", it.positionMs).put("dur", it.durationMs).put("ts", it.updatedAt).put("mid", it.mediaId)

@@ -40,7 +40,16 @@ or run `./gradlew :tv:assembleDebug :mobile:assembleDebug`.
 ## Features
 
 **TV:** left menu bar (Home · Live TV · Movies · Web Series · Multi-View) · header with logo, channel-category tabs (All · Sports · News …), search and clock · hero banner with Watch Live / Multi-View buttons · Live TV guide (numbered channel list with info panel) · Multi-View (2–4 channels side by side, sound follows focus, OK = full screen) · live player overlay (quality / audio / subtitle chips, channel switcher, control panel) · Continue watching · recent channels · movie / web-series page with seasons and episodes · player options (▲): audio language, subtitles, aspect ratio, speed, sleep timer.
-**Phone (admin):** Xtream Codes login or M3U links · custom channel lists · test player for channels/movies/episodes (gear button = audio & subtitles) · web series with seasons, episodes and *bulk add* (paste many links) · TMDB auto-fill for posters/ratings/descriptions (your own free key, stored on the phone) · limits · default audio/subtitle language · colours, titles, rows.
+**Phone (admin) and web admin:** Xtream Codes login or M3U links · custom channel lists · test player for channels/movies/episodes (gear button = audio & subtitles) · web series with seasons, episodes and *bulk add* (paste many links) · TMDB auto-fill for posters/ratings/descriptions (your own free key, stored on the phone) · limits · default audio/subtitle language · colours, titles, rows.
+
+## Desktop admin page (`web/admin.php`)
+
+A single PHP file for managing movies, videos and web series (with seasons and episodes) from any desktop or laptop, using the same database as the apps — TVs refresh by themselves.
+1. Open `web/admin.php`, check the database settings at the top and **change `ADMIN_PASSWORD`**.
+2. Upload it to any PHP 7.4+ host (PDO MySQL + cURL) and open it over HTTPS.
+3. Optional auto-fill: add an `OMDB_KEY` (free, omdbapi.com — IMDb data: poster, rating, length, year, certificate, genres, cast) and a `TMDB_KEY` (free, themoviedb.org — trailer and backdrop). You can also paste an `imdb.com/title/tt…` link into the auto-fill box.
+
+imdb.com itself cannot be read directly by apps or scripts (it blocks them and forbids scraping), so IMDb data comes through OMDb, which serves the same ratings, posters and details. The phone app has the same auto-fill (keys in TV Settings).
 
 ## YouTube links
 

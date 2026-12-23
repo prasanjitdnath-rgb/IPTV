@@ -30,6 +30,12 @@ data class VideoItem(
     val backdropUrl: String = "",
     /** "movie" or "series" (a series has episodes grouped in seasons). */
     val kind: String = KIND_MOVIE,
+    val trailerUrl: String = "",
+    val runtime: String = "",
+    val certificate: String = "",
+    val genres: String = "",
+    val imdbId: String = "",
+    val cast: String = "",
 ) {
     val isSeries: Boolean get() = kind == KIND_SERIES
 }

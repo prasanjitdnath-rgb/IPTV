@@ -100,6 +100,8 @@ private fun metaOf(v: VideoItem) = listOfNotNull(
     if (v.isSeries) "SERIES" else null,
     v.rating.takeIf { it.isNotBlank() }?.let { "★ $it" },
     v.year.takeIf { it.isNotBlank() },
+    v.runtime.takeIf { it.isNotBlank() },
+    v.certificate.takeIf { it.isNotBlank() },
 ).joinToString("   •   ")
 
 private fun HistoryItem.asChannel() = Channel(name, imageUrl, url, "")
@@ -157,7 +159,7 @@ fun HomeScreen(
         st.history.filter {
             !it.live && it.durationMs > 0 && it.positionMs > 5_000 && it.progress < 0.95f &&
                 (query.isBlank() || it.name.contains(query, ignoreCase = true))
-        }.take(12)
+        }.take(10)
     }
     val recentChannels = remember(st.history, query) {
         st.history.filter { it.live && (query.isBlank() || it.name.contains(query, ignoreCase = true)) }.take(10)
@@ -192,7 +194,6 @@ fun HomeScreen(
     )
     fun heroOfHistory(h: HistoryItem): HeroInfo = if (h.live) heroOfChannel(h.asChannel()) else HeroInfo(
         h.name, "${(h.progress * 100).toInt()}% watched", "", h.imageUrl,
-        primary = "▶  Continue", onPrimary = { onPlayHistory(h) },
     )
     val defaultHero = channels.firstOrNull()?.let { heroOfChannel(it) }
         ?: st.videos.firstOrNull()?.let { heroOfVideo(it) }

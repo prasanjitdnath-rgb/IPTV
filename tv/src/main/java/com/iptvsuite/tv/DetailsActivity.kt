@@ -55,6 +55,11 @@ class DetailsActivity : ComponentActivity() {
         const val EXTRA_DESC = "desc"
         const val EXTRA_RATING = "rating"
         const val EXTRA_YEAR = "year"
+        const val EXTRA_RUNTIME = "runtime"
+        const val EXTRA_CERT = "cert"
+        const val EXTRA_GENRES = "genres"
+        const val EXTRA_CAST = "cast"
+        const val EXTRA_TRAILER = "trailer"
         const val EXTRA_SERIES = "series"
         const val EXTRA_EPISODES = "episodes"
         const val EXTRA_ACCENT = "accent"
@@ -76,6 +81,11 @@ class DetailsActivity : ComponentActivity() {
         val desc = intent.getStringExtra(EXTRA_DESC).orEmpty()
         val rating = intent.getStringExtra(EXTRA_RATING).orEmpty()
         val year = intent.getStringExtra(EXTRA_YEAR).orEmpty()
+        val runtime = intent.getStringExtra(EXTRA_RUNTIME).orEmpty()
+        val cert = intent.getStringExtra(EXTRA_CERT).orEmpty()
+        val genres = intent.getStringExtra(EXTRA_GENRES).orEmpty()
+        val cast = intent.getStringExtra(EXTRA_CAST).orEmpty()
+        val trailer = intent.getStringExtra(EXTRA_TRAILER).orEmpty()
         val accent = parseAccent(intent.getStringExtra(EXTRA_ACCENT).orEmpty())
         val store = PlaybackProgressStore.getInstance(applicationContext)
         fun saved(u: String): Long = runCatching { store.getPosition(u) }.getOrNull() ?: 0L
@@ -109,6 +119,8 @@ class DetailsActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = Palette.bgTop, surface = Palette.bgTop)) {
                 DetailsScreen(
                     title, image, backdrop, desc, rating, year, accent, primaryLabel,
+                    runtime = runtime, cert = cert, genres = genres, cast = cast, hasTrailer = trailer.isNotBlank(),
+                    onTrailer = { startActivity(playerIntent(this, "$title — Trailer", trailer, false, image, trailer = true)) },
                     showRestart = resumeMs > 5_000, episodes = episodes, savedByUrl = savedByUrl,
                     initialSeason = if (isSeries) episodes[resumeIndex].season else 1,
                     onPrimary = { play(resumeIndex, false) },
@@ -142,7 +154,9 @@ private fun mmss(ms: Long): String {
 @Composable
 private fun DetailsScreen(
     title: String, image: String, backdrop: String, desc: String, rating: String, year: String,
-    accent: Color, primaryLabel: String, showRestart: Boolean,
+    accent: Color, primaryLabel: String,
+    runtime: String, cert: String, genres: String, cast: String, hasTrailer: Boolean, onTrailer: () -> Unit,
+    showRestart: Boolean,
     episodes: List<Episode>, savedByUrl: Map<String, Long>, initialSeason: Int,
     onPrimary: () -> Unit, onRestart: () -> Unit, onEpisode: (Int) -> Unit,
 ) {
@@ -179,17 +193,36 @@ private fun DetailsScreen(
                 val meta = listOfNotNull(
                     if (episodes.isNotEmpty()) "${seasons.size} season${if (seasons.size > 1) "s" else ""} · ${episodes.size} episodes" else null,
                     rating.takeIf { it.isNotBlank() }?.let { "★ $it" }, year.takeIf { it.isNotBlank() },
+                    runtime.takeIf { it.isNotBlank() },
                 ).joinToString("   •   ")
-                if (meta.isNotBlank()) Text(meta, color = Palette.textMuted, fontSize = 19.sp, fontWeight = FontWeight.Medium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (meta.isNotBlank()) Text(meta, color = Palette.textMuted, fontSize = 19.sp, fontWeight = FontWeight.Medium)
+                    if (cert.isNotBlank()) {
+                        Text(
+                            cert, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 14.dp).clip(RoundedCornerShape(5.dp))
+                                .background(Color.White.copy(alpha = 0.22f)).padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                if (genres.isNotBlank()) Text(genres, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(12.dp))
                 if (desc.isNotBlank()) {
                     Text(desc, color = Color.White.copy(alpha = 0.88f), fontSize = 17.sp, maxLines = if (episodes.isEmpty()) 6 else 3, overflow = TextOverflow.Ellipsis, lineHeight = 24.sp)
                 }
+                if (cast.isNotBlank()) Text("Cast: $cast", color = Palette.textMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     FocusCard(Modifier.height(54.dp).width(300.dp), RoundedCornerShape(27.dp), onPrimary, primary) {
                         Box(Modifier.fillMaxSize().background(accent), contentAlignment = Alignment.Center) {
                             Text(primaryLabel, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (hasTrailer) {
+                        FocusCard(Modifier.height(54.dp).width(170.dp), RoundedCornerShape(27.dp), onTrailer) {
+                            Box(Modifier.fillMaxSize().background(Color(0x33FFFFFF)), contentAlignment = Alignment.Center) {
+                                Text("▶  Trailer", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                     if (showRestart) {

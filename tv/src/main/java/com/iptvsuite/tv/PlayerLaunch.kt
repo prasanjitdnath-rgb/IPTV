@@ -20,6 +20,7 @@ fun playerIntent(
     mediaId: Int = 0,
     queue: List<QueueItem> = emptyList(),
     queueIndex: Int = 0,
+    trailer: Boolean = false,
 ): Intent = Intent(
     ctx,
     if (YouTube.isYouTube(url)) YouTubeActivity::class.java else PlayerActivity::class.java,
@@ -32,6 +33,7 @@ fun playerIntent(
     .putExtra(PlayerActivity.EXTRA_RESTART, restart)
     .putExtra(PlayerActivity.EXTRA_MEDIA_ID, mediaId)
     .putExtra(PlayerActivity.EXTRA_QUEUE_INDEX, queueIndex)
+    .putExtra(PlayerActivity.EXTRA_TRAILER, trailer)
     .putExtra(
         PlayerActivity.EXTRA_QUEUE,
         JSONArray().also { a -> queue.forEach { a.put(JSONObject().put("t", it.title).put("u", it.url)) } }.toString()
