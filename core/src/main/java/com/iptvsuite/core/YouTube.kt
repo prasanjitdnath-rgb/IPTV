@@ -7,6 +7,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -118,12 +120,29 @@ class YouTubeWebPlayer(context: Context, private val showControls: Boolean, priv
         webChromeClient = WebChromeClient()
         webViewClient = WebViewClient()
         addJavascriptInterface(Bridge(), "Native")
+        // Many TVs cannot decode YouTube's default VP9/AV1 video inside a WebView (sound but black picture).
+        // This hides those codecs from the page, so YouTube serves H.264, which every TV can decode.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(this, H264_ONLY_SCRIPT, setOf("*"))
+        }
     }
 
     inner class Bridge {
         @JavascriptInterface fun onState(s: Int) { view.post { listener.onState(s) } }
         @JavascriptInterface fun onTime(p: Double, d: Double) { view.post { listener.onTime(p.toFloat(), d.toFloat()) } }
         @JavascriptInterface fun onError(c: Int) { view.post { listener.onError(c) } }
+    }
+
+    private companion object {
+        const val H264_ONLY_SCRIPT = (
+            "(function(){try{" +
+                "var bad=/vp0?9|av0?1/i;" +
+                "if(window.MediaSource&&MediaSource.isTypeSupported){var o=MediaSource.isTypeSupported.bind(MediaSource);" +
+                "MediaSource.isTypeSupported=function(t){return bad.test(t)?false:o(t);};}" +
+                "var c=HTMLMediaElement.prototype.canPlayType;" +
+                "HTMLMediaElement.prototype.canPlayType=function(t){return bad.test(t)?'':c.call(this,t);};" +
+                "}catch(e){}})();"
+            )
     }
 
     fun load(videoId: String, startSec: Int = 0) {

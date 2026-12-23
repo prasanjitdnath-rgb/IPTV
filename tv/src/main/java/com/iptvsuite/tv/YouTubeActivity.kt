@@ -2,6 +2,9 @@ package com.iptvsuite.tv
 
 import android.database.sqlite.SQLiteException
 import android.os.Bundle
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.compose.ui.platform.ComposeView
 import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -138,7 +141,15 @@ class YouTubeActivity : ComponentActivity() {
             startAtMs = intent.getLongExtra(PlayerActivity.EXTRA_START_AT, 0L),
         )
 
-        setContent { Screen() }
+        // WebView video must not be wrapped in Compose layers (that gives a black picture on some TVs),
+        // so the WebView sits directly in the window and Compose only draws the overlay on top.
+        val root = FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.BLACK) }
+        root.addView(web.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(
+            ComposeView(this).apply { setContent { Screen() } },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        setContentView(root)
     }
 
     private fun loadItem(newTitle: String, url: String, isLive: Boolean, image: String, restart: Boolean = false, startAtMs: Long = 0L) {
@@ -267,9 +278,7 @@ class YouTubeActivity : ComponentActivity() {
                 hudVisible = false
             }
         }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(modifier = Modifier.fillMaxSize(), factory = { web.view })
-
+        Box(Modifier.fillMaxSize()) {
             AnimatedVisibility(visible = hudVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopStart)) {
                 Row(
                     Modifier.fillMaxWidth()
