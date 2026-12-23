@@ -39,7 +39,7 @@ or run `./gradlew :tv:assembleDebug :mobile:assembleDebug`.
 
 ## Features
 
-**TV:** professional transparent header (logo, Home / Movies / Web Series / Live TV tabs, search, clock) · redesigned channel cards · hero background that follows the focused title · Continue watching · Recently watched channels · movie / web-series page with rating, description, Resume / Start over, seasons and episodes (auto-plays the next episode) · one row per custom channel list · search · clock · player options (▲): audio language, subtitles, aspect ratio, speed, sleep timer · channel zapping.
+**TV:** left menu bar (Home · Live TV · Movies · Web Series · Multi-View) · header with logo, channel-category tabs (All · Sports · News …), search and clock · hero banner with Watch Live / Multi-View buttons · Live TV guide (numbered channel list with info panel) · Multi-View (2–4 channels side by side, sound follows focus, OK = full screen) · live player overlay (quality / audio / subtitle chips, channel switcher, control panel) · Continue watching · recent channels · movie / web-series page with seasons and episodes · player options (▲): audio language, subtitles, aspect ratio, speed, sleep timer.
 **Phone (admin):** Xtream Codes login or M3U links · custom channel lists · test player for channels/movies/episodes (gear button = audio & subtitles) · web series with seasons, episodes and *bulk add* (paste many links) · TMDB auto-fill for posters/ratings/descriptions (your own free key, stored on the phone) · limits · default audio/subtitle language · colours, titles, rows.
 
 ## YouTube links
@@ -58,5 +58,6 @@ Movies/episodes: **◀ ▶** = 10 s (double-tap 5 min), **CH+/CH−** = next/pre
 - **Security:** the database password is inside the APKs, so anyone with the APK can extract it. Fine for personal use; for anything you distribute, put a small PHP/REST API in front of MySQL and replace `core/.../Repo.kt` with HTTP calls.
 - Free MySQL hosts allow few simultaneous connections, so the apps open one short connection per operation.
 - Existing databases are upgraded automatically (new columns and tables are added on first launch).
+- No programme guide (EPG) timeline: that needs an XMLTV guide source, which the playlists here don't include.
 - Audio tracks the TV cannot decode (some AC3/DTS files) are listed as "not supported on this TV"; supporting them needs an extra FFmpeg decoder build.
 - Not included (compared with big IPTV players): profiles/PIN, TV guide/catch-up, skip-intro, IMDb/Rotten Tomatoes, Xtream movie/series browsing.

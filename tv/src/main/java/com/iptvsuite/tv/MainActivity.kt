@@ -45,9 +45,15 @@ class MainActivity : ComponentActivity() {
                     onPlayChannel = ::playChannel,
                     onOpenVideo = ::openVideo,
                     onPlayHistory = ::playHistory,
+                    onMultiView = ::openMultiView,
                 )
             }
         }
+    }
+
+    private fun openMultiView() {
+        TvLink.zapList = vm.state.value.favorites
+        startActivity(Intent(this, MultiViewActivity::class.java))
     }
 
     private fun playChannel(ch: Channel) {

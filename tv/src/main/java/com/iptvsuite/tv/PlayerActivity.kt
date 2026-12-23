@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -611,24 +612,23 @@ class PlayerActivity : ComponentActivity() {
                 visible = hudVisible, enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopStart),
             ) {
+                val tt = tracksTick
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
-                        .padding(horizontal = 48.dp, vertical = 28.dp),
+                        .padding(horizontal = 48.dp, vertical = 26.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (live) {
-                        Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFE53935)).padding(horizontal = 10.dp, vertical = 3.dp)) {
-                            Text("LIVE", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.width(14.dp))
+                    Image(painter = painterResource(CoreR.drawable.pj_logo), contentDescription = null, modifier = Modifier.size(38.dp))
+                    Spacer(Modifier.weight(1f))
+                    if (live && tt >= 0) {
+                        val q = qualityLabel()
+                        if (q.isNotBlank()) InfoChip(q)
+                        InfoChip("Audio: ${audioSummary()}")
+                        InfoChip(if (subtitlesOn()) "Subtitles: On" else "Subtitles: Off")
+                        Spacer(Modifier.width(16.dp))
                     }
-                    Text(
-                        title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(24.dp))
                     PlayerClock()
                 }
             }
@@ -661,42 +661,125 @@ class PlayerActivity : ComponentActivity() {
                 visible = hudVisible && !panelOpen, enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomStart),
             ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-                        .padding(horizontal = 48.dp, vertical = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (!live && duration > 0) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 28.dp)) {
+                    if (live) ChannelSwitcher()
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xD9091029))
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(formatTime(position), color = Color.White, fontSize = 15.sp)
-                            Spacer(Modifier.width(14.dp))
-                            Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.25f))) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth((position.toFloat() / duration.toFloat()).coerceIn(0f, 1f))
-                                        .fillMaxHeight()
-                                        .background(accent)
-                                )
+                            if (live) {
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFE53935)).padding(horizontal = 10.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("LIVE", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.width(14.dp))
                             }
-                            Spacer(Modifier.width(14.dp))
-                            Text(formatTime(duration), color = Color.White, fontSize = 15.sp)
+                            Text(
+                                title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                            )
+                            if (!live && duration > 0) {
+                                Text("${formatTime(position)} / ${formatTime(duration)}", color = Color(0xFFD5E0FF), fontSize = 16.sp)
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.22f))) {
+                            val frac = if (live) 1f else if (duration > 0) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+                            Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(if (live) Color(0xFFE53935) else accent))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            KeyChip("OK", if (playing) "Pause" else "Play")
+                            if (live) KeyChip("◀ ▶", "Channels") else KeyChip("◀ ▶", "Seek 10 s")
+                            if (!live && queue.size > 1) KeyChip("CH+ / CH−", "Episodes")
+                            KeyChip("▲", "Audio · Subtitles · Options")
+                            KeyChip("BACK", "Exit")
                         }
                     }
-                    Text(
-                        when {
-                            live -> "OK  Play / Pause     ◀ ▶  Change channel     ▲  Audio · Subtitles · Options     BACK  Return"
-                            queue.size > 1 -> "OK  Play / Pause     ◀ ▶  10 s     CH+/−  Next / previous episode     ▲  Audio · Subtitles · Options"
-                            else -> "OK  Play / Pause     ◀ ▶  10 s (double-tap 5 min)     ▲  Audio · Subtitles · Options     BACK  Return"
-                        },
-                        color = Color(0xFFB8C6EE), fontSize = 15.sp,
-                    )
                 }
             }
 
             if (panelOpen) OptionsPanel(Modifier.align(Alignment.CenterEnd))
         }
+    }
+
+    @Composable
+    private fun InfoChip(text: String) {
+        Text(
+            text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(8.dp))
+                .background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+
+    @Composable
+    private fun KeyChip(key: String, label: String) {
+        Row(
+            Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.1f)).padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                key, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color.White.copy(alpha = 0.22f)).padding(horizontal = 6.dp, vertical = 1.dp),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(label, color = Color(0xFFB8C6EE), fontSize = 13.sp, maxLines = 1)
+        }
+    }
+
+    /** Current channel + the next two, like a mini channel guide. */
+    @Composable
+    private fun ChannelSwitcher() {
+        val list = TvLink.zapList
+        if (list.size < 2) return
+        val cur = list.indexOfFirst { it.streamUrl == videoUrl }.coerceAtLeast(0)
+        Column(Modifier.width(300.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (k in 0..2) {
+                val i = (cur + k) % list.size
+                if (k > 0 && i == cur) break
+                val ch = list[i]
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(if (k == 0) Color(0xE6101A3A) else Color(0x99000000)).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(3.dp).height(22.dp).clip(RoundedCornerShape(2.dp)).background(if (k == 0) accent else Color.Transparent))
+                    Spacer(Modifier.width(8.dp))
+                    Text("CH ${"%02d".format(i + 1)}", color = Color(0xFF9FB0D9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(10.dp))
+                    Text(ch.name, color = Color.White, fontSize = 15.sp, fontWeight = if (k == 0) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (k == 1) {
+                        Spacer(Modifier.weight(1f))
+                        Text("NEXT", color = Color(0xFF9FB0D9), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun qualityLabel(): String {
+        val h = player?.videoFormat?.height ?: 0
+        return when {
+            h >= 2160 -> "4K UHD"
+            h >= 1080 -> "FHD 1080p"
+            h >= 720 -> "HD 720p"
+            h > 0 -> "${h}p"
+            else -> ""
+        }
+    }
+
+    private fun subtitlesOn(): Boolean {
+        val g = groupsOf(C.TRACK_TYPE_TEXT)
+        if (g.isEmpty()) return false
+        val off = player?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true
+        return !off && g.any { it.isSelected }
     }
 
     @Composable
