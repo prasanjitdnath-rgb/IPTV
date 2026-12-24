@@ -19,7 +19,7 @@ const DB_PASS = 'hRYt8rttIK';
 
 const ADMIN_PASSWORD = 'ChangeMe!2026';   // <-- change this
 
-// Optional metadata sources (free keys):
+// Auto-fill reads IMDb directly (no key needed). These optional free keys add a reliable fallback and more data:
 const OMDB_KEY = '';   // https://www.omdbapi.com/apikey.aspx  — IMDb data: poster, rating, length, certificate, genres, cast
 const TMDB_KEY = '';   // https://www.themoviedb.org/settings/api — trailers, backdrops (second source)
 
@@ -168,10 +168,179 @@ function na($v) {
 
 function tmdb_img($path, $size) { return na($path) === '' ? '' : 'https://image.tmdb.org/t/p/' . $size . $path; }
 
+// ───────────────────────── IMDb (no API key): public autosuggest + the page's own structured data ─────────────────────────
+// One request per title, only when you click "Find" / choose a result. IMDb's terms do not allow automated
+// access, so it can stop working or be blocked at any time; the OMDb / TMDB keys are the fallback.
+function web_get($url, $json = false) {
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 4,
+        CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_ENCODING => '',
+        CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+        CURLOPT_HTTPHEADER => ['Accept: ' . ($json ? 'application/json' : 'text/html,application/xhtml+xml'), 'Accept-Language: en-US,en;q=0.9'],
+    ]);
+    $body = curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    if ($body === false) throw new Exception('Network error: ' . $err);
+    if (in_array($code, [202, 403, 405, 429, 503], true)) throw new Exception('The site refused the request (HTTP ' . $code . ') — its bot protection blocked this server.');
+    if ($code < 200 || $code >= 300) throw new Exception('The site answered HTTP ' . $code);
+    return $body;
+}
+
+/** Title search without any key (the same endpoint imdb.com uses for its search box). */
+function imdb_suggest($q) {
+    $q = strtolower(trim($q));
+    if ($q === '') return [];
+    $first = preg_match('/^[a-z0-9]/', $q) ? $q[0] : 'x';
+    $j = json_decode(web_get('https://v3.sg.media-imdb.com/suggestion/' . $first . '/' . rawurlencode($q) . '.json', true), true);
+    $out = [];
+    foreach (($j['d'] ?? []) as $x) {
+        $id = $x['id'] ?? '';
+        $qid = $x['qid'] ?? '';
+        if (strpos($id, 'tt') !== 0 || !in_array($qid, ['movie', 'tvSeries', 'tvMiniSeries', 'tvMovie', 'video', 'tvSpecial'], true)) continue;
+        $out[] = [
+            'title' => (string)($x['l'] ?? $id), 'year' => isset($x['y']) ? (string)$x['y'] : '', 'poster' => (string)($x['i']['imageUrl'] ?? ''),
+            'imdb' => $id, 'tmdb' => 0, 'type' => ($qid === 'tvSeries' || $qid === 'tvMiniSeries') ? 'tv' : 'movie',
+            'info' => (string)($x['s'] ?? ''),
+        ];
+        if (count($out) >= 8) break;
+    }
+    return $out;
+}
+
+function imdb_img($u, $w = 500) {
+    $r = preg_replace('~\._V1_.*\.(jpg|jpeg|png)$~i', '._V1_UX' . $w . '_.$1', (string)$u);
+    return $r === null ? (string)$u : $r;
+}
+
+function dec($s) { return trim(html_entity_decode((string)$s, ENT_QUOTES | ENT_HTML5, 'UTF-8')); }
+
+function iso_minutes($d) {
+    if (!preg_match('/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/', (string)$d, $m)) return '';
+    $min = ((int)($m[1] ?? 0)) * 60 + (int)($m[2] ?? 0);
+    if ($min === 0 && (int)($m[3] ?? 0) > 0) $min = 1;
+    return $min > 0 ? $min . ' min' : '';
+}
+
+/** Reads a title page's embedded JSON-LD (+ Next.js data) into our fields. Pure function — no network. */
+function imdb_parse_title_html($html, $tt) {
+    $m = ['title' => '', 'year' => '', 'rating' => '', 'overview' => '', 'poster' => '', 'backdrop' => '', 'runtime' => '',
+          'certificate' => '', 'genres' => '', 'cast' => '', 'imdb' => $tt, 'trailer' => '', 'kind' => ''];
+    $ld = null;
+    if (preg_match_all('~<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>~is', $html, $mm)) {
+        foreach ($mm[1] as $raw) {
+            $j = json_decode(trim($raw), true);
+            if (isset($j[0]) && is_array($j[0])) $j = $j[0];
+            if (is_array($j) && isset($j['name'])) { $ld = $j; break; }
+        }
+    }
+    $nd = [];
+    if (preg_match('~<script id="__NEXT_DATA__" type="application/json">(.*?)</script>~s', $html, $mn)) {
+        $j = json_decode($mn[1], true);
+        $nd = $j['props']['pageProps']['aboveTheFoldData'] ?? [];
+    }
+    if ($ld === null && !$nd) throw new Exception('The IMDb page layout was not recognised.');
+
+    if ($ld) {
+        $m['title'] = dec($ld['name'] ?? '');
+        $m['overview'] = dec($ld['description'] ?? '');
+        $img = $ld['image'] ?? '';
+        if (is_array($img)) $img = $img['url'] ?? ($img[0] ?? '');
+        $m['poster'] = is_string($img) && $img !== '' ? imdb_img($img) : '';
+        $rv = $ld['aggregateRating']['ratingValue'] ?? '';
+        $m['rating'] = $rv !== '' ? number_format((float)$rv, 1) : '';
+        $m['certificate'] = dec($ld['contentRating'] ?? '');
+        $g = $ld['genre'] ?? [];
+        $m['genres'] = dec(implode(', ', is_array($g) ? $g : [$g]));
+        $m['year'] = substr((string)($ld['datePublished'] ?? ''), 0, 4);
+        $m['runtime'] = iso_minutes($ld['duration'] ?? '');
+        $names = [];
+        foreach (($ld['actor'] ?? []) as $a) { if (!empty($a['name'])) $names[] = dec($a['name']); if (count($names) >= 4) break; }
+        $m['cast'] = implode(', ', $names);
+        $type = $ld['@type'] ?? '';
+        $m['kind'] = in_array($type, ['TVSeries', 'TVMiniSeries'], true) ? 'series' : 'movie';
+    }
+    // the page's own data fills whatever the structured data lacks
+    if ($nd) {
+        if ($m['title'] === '') $m['title'] = dec($nd['titleText']['text'] ?? '');
+        if ($m['overview'] === '') $m['overview'] = dec($nd['plot']['plotText']['plainText'] ?? '');
+        if ($m['poster'] === '' && !empty($nd['primaryImage']['url'])) $m['poster'] = imdb_img($nd['primaryImage']['url']);
+        if ($m['rating'] === '' && isset($nd['ratingsSummary']['aggregateRating'])) $m['rating'] = number_format((float)$nd['ratingsSummary']['aggregateRating'], 1);
+        if ($m['certificate'] === '') $m['certificate'] = dec($nd['certificate']['rating'] ?? '');
+        if ($m['year'] === '' && isset($nd['releaseYear']['year'])) $m['year'] = (string)$nd['releaseYear']['year'];
+        if ($m['runtime'] === '' && !empty($nd['runtime']['seconds'])) $m['runtime'] = max(1, (int)round($nd['runtime']['seconds'] / 60)) . ' min';
+        if ($m['genres'] === '') {
+            $names = [];
+            foreach (($nd['genres']['genres'] ?? []) as $g) { if (!empty($g['text'])) $names[] = $g['text']; }
+            $m['genres'] = implode(', ', $names);
+        }
+        if ($m['kind'] === '') {
+            $tid = $nd['titleType']['id'] ?? '';
+            $m['kind'] = in_array($tid, ['tvSeries', 'tvMiniSeries'], true) ? 'series' : 'movie';
+        }
+    }
+    if ($m['kind'] === '') $m['kind'] = 'movie';
+    if ($m['title'] === '') throw new Exception('No details found on the IMDb page.');
+    return $m;
+}
+
+function imdb_scrape($tt) {
+    return imdb_parse_title_html(web_get('https://www.imdb.com/title/' . rawurlencode($tt) . '/'), $tt);
+}
+
+/** Best-effort trailer: the first result of a YouTube search. The result is flagged so it gets checked. */
+function youtube_trailer($title, $year) {
+    $html = web_get('https://www.youtube.com/results?search_query=' . rawurlencode(trim($title . ' ' . $year . ' official trailer')));
+    return preg_match('/"videoId":"([A-Za-z0-9_-]{11})"/', $html, $m) ? 'https://www.youtube.com/watch?v=' . $m[1] : '';
+}
+
 function meta_search($q) {
     if (preg_match('/tt\d{6,10}/', $q, $m)) {   // an IMDb link or id was pasted
         return [['title' => $m[0], 'year' => '', 'poster' => '', 'imdb' => $m[0], 'tmdb' => 0, 'type' => 'movie']];
     }
+    $haveKeys = (OMDB_KEY !== '' || TMDB_KEY !== '');
+    try {
+        $r = imdb_suggest($q);
+        if ($r) return $r;
+    } catch (Exception $e) {
+        if (!$haveKeys) throw $e;
+    }
+    return $haveKeys ? meta_search_keys($q) : [];
+}
+
+/** IMDb page first, then OMDb / TMDB (if keys are set) fill in anything missing. Returns [meta, note]. */
+function meta_details($imdb, $tmdbId, $type) {
+    $m = ['title' => '', 'year' => '', 'rating' => '', 'overview' => '', 'poster' => '', 'backdrop' => '', 'runtime' => '',
+          'certificate' => '', 'genres' => '', 'cast' => '', 'imdb' => $imdb, 'trailer' => '', 'kind' => $type === 'tv' ? 'series' : 'movie'];
+    $note = '';
+    $imdbErr = '';
+    if ($imdb !== '') {
+        try {
+            foreach (imdb_scrape($imdb) as $k => $v) { if ($v !== '') $m[$k] = $v; }
+        } catch (Exception $e) { $imdbErr = $e->getMessage(); }
+    }
+    try {
+        foreach (meta_details_keys($imdb, $tmdbId, $type) as $k => $v) {
+            if ($k === 'kind') { if ($imdbErr !== '' || $imdb === '') $m['kind'] = $v ?: $m['kind']; continue; }
+            if (($m[$k] ?? '') === '' && $v !== '') $m[$k] = $v;
+        }
+    } catch (Exception $e) { if ($imdbErr === '') $imdbErr = $e->getMessage(); }
+    if ($m['trailer'] === '' && $m['title'] !== '') {
+        try {
+            $t = youtube_trailer($m['title'], $m['year']);
+            if ($t !== '') { $m['trailer'] = $t; $note = 'Trailer found automatically on YouTube — please check it is the right one.'; }
+        } catch (Exception $e) { /* optional */ }
+    }
+    if ($m['title'] === '' || ($m['overview'] === '' && $m['rating'] === '' && $m['poster'] === '')) {
+        throw new Exception($imdbErr !== '' ? 'IMDb: ' . $imdbErr . ' Add OMDB_KEY / TMDB_KEY in admin.php as a fallback, or fill the details by hand.' : 'No details were found for this title.');
+    }
+    if ($imdbErr !== '') $note = trim('IMDb could not be read (' . $imdbErr . ') — filled from the other source. ' . $note);
+    return [$m, $note];
+}
+
+function meta_search_keys($q) {
     $out = [];
     if (OMDB_KEY !== '') {
         $j = http_json('https://www.omdbapi.com/?apikey=' . rawurlencode(OMDB_KEY) . '&s=' . rawurlencode($q));
@@ -205,7 +374,7 @@ function meta_search($q) {
     throw new Exception('Add OMDB_KEY (IMDb data) or TMDB_KEY at the top of admin.php to enable auto-fill.');
 }
 
-function meta_details($imdb, $tmdbId, $type) {
+function meta_details_keys($imdb, $tmdbId, $type) {
     $m = ['title' => '', 'year' => '', 'rating' => '', 'overview' => '', 'poster' => '', 'backdrop' => '', 'runtime' => '',
           'certificate' => '', 'genres' => '', 'cast' => '', 'imdb' => $imdb, 'trailer' => '', 'kind' => $type === 'tv' ? 'series' : 'movie'];
 
@@ -305,7 +474,8 @@ if ($action === 'meta_search') {
 if ($action === 'meta_details') {
     try {
         $type = (($_GET['type'] ?? '') === 'tv') ? 'tv' : 'movie';
-        json_out(['ok' => true, 'meta' => meta_details(clean($_GET['imdb'] ?? '', 20), (int)($_GET['tmdb'] ?? 0), $type)]);
+        list($meta, $note) = meta_details(clean($_GET['imdb'] ?? '', 20), (int)($_GET['tmdb'] ?? 0), $type);
+        json_out(['ok' => true, 'meta' => $meta, 'note' => $note]);
     } catch (Exception $e) { json_out(['ok' => false, 'error' => $e->getMessage()]); }
 }
 
@@ -539,7 +709,7 @@ function item_form_modal() {
 
       <div class="autofill">
         <div class="af-row">
-          <input type="text" id="afQuery" placeholder="Auto-fill: type a title or paste an IMDb link (imdb.com/title/tt…)">
+          <input type="text" id="afQuery" placeholder="Auto-fill from IMDb: type a title or paste an imdb.com/title/tt… link">
           <button class="btn" type="button" id="afBtn"><?= icon('wand') ?>Find</button>
         </div>
         <div id="afMsg" class="muted small"></div>
@@ -883,7 +1053,7 @@ if ($('#itemModal')) {
       set(F.name, m.title); set(F.image, m.poster); set(F.backdrop, m.backdrop); set(F.desc, m.overview); set(F.rating, m.rating);
       set(F.year, m.year); set(F.runtime, m.runtime); set(F.cert, m.certificate); set(F.genres, m.genres); set(F.cast, m.cast);
       set(F.imdb, m.imdb); set(F.trailer, m.trailer); setKind(m.kind === 'series' ? 'series' : ($('input[name=kind]:checked').value));
-      syncPoster(); $('#afMsg').textContent = 'Filled in from ' + (m.imdb ? 'IMDb' : 'TMDB') + '. Check the details, then save.';
+      syncPoster(); $('#afMsg').textContent = (j.note ? j.note + ' ' : '') + 'Filled in from ' + (m.imdb ? 'IMDb' : 'TMDB') + '. Check the details, then save.';
     } catch (e) { $('#afMsg').textContent = 'Lookup failed: ' + e.message; }
   }
   $('#afBtn').addEventListener('click', find);

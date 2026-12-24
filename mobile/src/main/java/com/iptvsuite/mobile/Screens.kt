@@ -500,7 +500,7 @@ private fun VideoDialog(initial: VideoItem, vm: MainViewModel, onDismiss: () -> 
                             lookupMsg = err ?: if (result.isNullOrEmpty()) "No matches found" else null
                         }
                     },
-                ) { Text(if (looking) "Working…" else "Auto-fill from IMDb / TMDB (type a title or paste an IMDb link)") }
+                ) { Text(if (looking) "Working…" else "Auto-fill from IMDb (type a title or paste an IMDb link)") }
                 lookupMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 hits.forEach { h ->
                     Row(
@@ -839,10 +839,10 @@ private fun SettingsScreen(st: UiState, vm: MainViewModel) {
             ) { Text("Save to TV") }
         }
 
-        Text("Movie info (IMDb · TMDB)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text("Movie info (IMDb · optional keys)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Text(
-            "Optional. Adding a video can fill in the poster, rating, length, year, certificate, genres, cast and trailer automatically. " +
-                "IMDb data comes from OMDb (free key at omdbapi.com); TMDB (free key at themoviedb.org) adds trailers and backdrops. Keys stay on this phone only.",
+            "Auto-fill reads IMDb directly and needs no key. These free keys are optional: OMDb (omdbapi.com) is a fallback when IMDb blocks the request, " +
+                "and TMDB (themoviedb.org) adds trailers and backdrop images. Keys stay on this phone only.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(

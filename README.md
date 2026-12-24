@@ -47,9 +47,10 @@ or run `./gradlew :tv:assembleDebug :mobile:assembleDebug`.
 A single PHP file for managing movies, videos and web series (with seasons and episodes) from any desktop or laptop, using the same database as the apps — TVs refresh by themselves.
 1. Open `web/admin.php`, check the database settings at the top and **change `ADMIN_PASSWORD`**.
 2. Upload it to any PHP 7.4+ host (PDO MySQL + cURL) and open it over HTTPS.
-3. Optional auto-fill: add an `OMDB_KEY` (free, omdbapi.com — IMDb data: poster, rating, length, year, certificate, genres, cast) and a `TMDB_KEY` (free, themoviedb.org — trailer and backdrop). You can also paste an `imdb.com/title/tt…` link into the auto-fill box.
+3. Auto-fill reads IMDb directly — **no API key needed**: type a title (or paste an `imdb.com/title/tt…` link) and it fills poster, IMDb rating, length, year, certificate, genres, cast and description. The trailer is found automatically on YouTube (please check it).
+4. Optional free keys add a fallback when IMDb blocks the request, plus backdrops: `OMDB_KEY` (omdbapi.com) and `TMDB_KEY` (themoviedb.org).
 
-imdb.com itself cannot be read directly by apps or scripts (it blocks them and forbids scraping), so IMDb data comes through OMDb, which serves the same ratings, posters and details. The phone app has the same auto-fill (keys in TV Settings).
+IMDb's terms don't allow automated access and it uses bot protection, so this can stop working or be blocked at any time (especially from web hosts; a phone on mobile data is usually fine). Use it for the occasional title, not for bulk imports. The phone app has the same auto-fill.
 
 ## YouTube links
 

@@ -3,8 +3,10 @@ package com.iptvsuite.core
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import androidx.core.text.HtmlCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Everything the apps can fill in automatically for a movie or series. */
@@ -89,6 +91,163 @@ object Omdb {
     }
 }
 
+/**
+ * IMDb without any API key: the public autosuggest endpoint for searching, and the structured data
+ * (JSON-LD / Next.js data) that every title page embeds for details. One request per title, only when
+ * the user taps a result. IMDb's terms don't allow automated access, so it can be blocked at any time;
+ * the OMDb / TMDB keys are the fallback.
+ */
+object Imdb {
+    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    private val ldRegex = Regex("<script[^>]*type=\"application/ld\\+json\"[^>]*>(.*?)</script>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val nextRegex = Regex("<script id=\"__NEXT_DATA__\" type=\"application/json\">(.*?)</script>", RegexOption.DOT_MATCHES_ALL)
+    private val durationRegex = Regex("^PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?$")
+    private val imgSuffix = Regex("\\._V1_.*\\.(jpg|jpeg|png)$", RegexOption.IGNORE_CASE)
+
+    private suspend fun get(url: String, json: Boolean = false): String = withContext(Dispatchers.IO) {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 12_000
+        conn.readTimeout = 20_000
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", UA)
+        conn.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+        conn.setRequestProperty("Accept", if (json) "application/json" else "text/html,application/xhtml+xml")
+        try {
+            val code = conn.responseCode
+            if (code == 202 || code == 403 || code == 405 || code == 429 || code == 503) {
+                throw IllegalStateException("IMDb refused the request (HTTP $code) — its bot protection blocked it")
+            }
+            if (code !in 200..299) throw IllegalStateException("IMDb answered HTTP $code")
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun decode(s: String): String = HtmlCompat.fromHtml(s, HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim()
+
+    private fun resize(url: String, width: Int = 500): String = imgSuffix.replace(url) { "._V1_UX${width}_.${it.groupValues[1]}" }
+
+    private fun isoMinutes(d: String): String {
+        val m = durationRegex.find(d) ?: return ""
+        var min = (m.groupValues[1].toIntOrNull() ?: 0) * 60 + (m.groupValues[2].toIntOrNull() ?: 0)
+        if (min == 0 && (m.groupValues[3].toIntOrNull() ?: 0) > 0) min = 1
+        return if (min > 0) "$min min" else ""
+    }
+
+    /** Title search without a key. */
+    suspend fun suggest(query: String): List<MediaMeta> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        val first = if (q[0] in 'a'..'z' || q[0] in '0'..'9') q[0] else 'x'
+        val o = JSONObject(get("https://v3.sg.media-imdb.com/suggestion/$first/${URLEncoder.encode(q, "UTF-8").replace("+", "%20")}.json", true))
+        val arr = o.optJSONArray("d") ?: return emptyList()
+        val out = ArrayList<MediaMeta>()
+        for (i in 0 until arr.length()) {
+            val x = arr.optJSONObject(i) ?: continue
+            val id = x.optString("id")
+            val qid = x.optString("qid")
+            if (!id.startsWith("tt") || qid !in setOf("movie", "tvSeries", "tvMiniSeries", "tvMovie", "video", "tvSpecial")) continue
+            out.add(
+                MediaMeta(
+                    title = x.optString("l").ifBlank { id }, year = if (x.has("y")) x.optInt("y").toString() else "",
+                    posterUrl = x.optJSONObject("i")?.optString("imageUrl").orEmpty(), imdbId = id,
+                    tmdbType = if (qid == "tvSeries" || qid == "tvMiniSeries") "tv" else "movie",
+                )
+            )
+            if (out.size >= 8) break
+        }
+        return out
+    }
+
+    /** Reads a title page. Throws with a readable message when IMDb blocks the request or changes its layout. */
+    suspend fun scrape(imdbId: String): MediaMeta = parse(get("https://www.imdb.com/title/$imdbId/"), imdbId)
+
+    internal fun parse(html: String, imdbId: String): MediaMeta {
+        var ld: JSONObject? = null
+        for (m in ldRegex.findAll(html)) {
+            val raw = m.groupValues[1].trim()
+            val j = try {
+                if (raw.startsWith("[")) JSONArray(raw).optJSONObject(0) else JSONObject(raw)
+            } catch (e: Exception) { null }
+            if (j != null && j.has("name")) { ld = j; break }
+        }
+        val nd: JSONObject? = nextRegex.find(html)?.let {
+            try {
+                JSONObject(it.groupValues[1]).optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("aboveTheFoldData")
+            } catch (e: Exception) { null }
+        }
+        if (ld == null && nd == null) throw IllegalStateException("The IMDb page layout was not recognised")
+
+        var title = ""; var overview = ""; var poster = ""; var rating = ""; var cert = ""; var genres = ""
+        var year = ""; var runtime = ""; var cast = ""; var series = false
+
+        if (ld != null) {
+            title = decode(ld.optString("name"))
+            overview = decode(ld.optString("description"))
+            val img = ld.opt("image")
+            val imgUrl = when (img) {
+                is String -> img
+                is JSONObject -> img.optString("url")
+                is JSONArray -> img.optString(0)
+                else -> ""
+            }
+            if (imgUrl.isNotBlank()) poster = resize(imgUrl)
+            ld.optJSONObject("aggregateRating")?.let { r ->
+                val v = r.optDouble("ratingValue", 0.0)
+                if (v > 0) rating = "%.1f".format(v)
+            }
+            cert = decode(ld.optString("contentRating"))
+            val g = ld.opt("genre")
+            genres = decode(
+                when (g) {
+                    is JSONArray -> (0 until g.length()).joinToString(", ") { g.optString(it) }
+                    is String -> g
+                    else -> ""
+                }
+            )
+            year = ld.optString("datePublished").take(4)
+            runtime = isoMinutes(ld.optString("duration"))
+            ld.optJSONArray("actor")?.let { a ->
+                cast = (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }
+                    .take(4).joinToString(", ") { decode(it) }
+            }
+            val type = ld.optString("@type")
+            series = type == "TVSeries" || type == "TVMiniSeries"
+        }
+        if (nd != null) {
+            if (title.isBlank()) title = decode(nd.optJSONObject("titleText")?.optString("text").orEmpty())
+            if (overview.isBlank()) overview = decode(nd.optJSONObject("plot")?.optJSONObject("plotText")?.optString("plainText").orEmpty())
+            if (poster.isBlank()) nd.optJSONObject("primaryImage")?.optString("url")?.takeIf { it.isNotBlank() }?.let { poster = resize(it) }
+            if (rating.isBlank()) nd.optJSONObject("ratingsSummary")?.optDouble("aggregateRating", 0.0)?.takeIf { it > 0 }?.let { rating = "%.1f".format(it) }
+            if (cert.isBlank()) cert = decode(nd.optJSONObject("certificate")?.optString("rating").orEmpty())
+            if (year.isBlank()) nd.optJSONObject("releaseYear")?.optInt("year", 0)?.takeIf { it > 0 }?.let { year = it.toString() }
+            if (runtime.isBlank()) nd.optJSONObject("runtime")?.optInt("seconds", 0)?.takeIf { it > 0 }?.let { runtime = "${maxOf(1, Math.round(it / 60f))} min" }
+            if (genres.isBlank()) {
+                nd.optJSONObject("genres")?.optJSONArray("genres")?.let { a ->
+                    genres = (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("text")?.takeIf { t -> t.isNotBlank() } }.joinToString(", ")
+                }
+            }
+            if (ld == null) {
+                val tid = nd.optJSONObject("titleType")?.optString("id").orEmpty()
+                series = tid == "tvSeries" || tid == "tvMiniSeries"
+            }
+        }
+        if (title.isBlank()) throw IllegalStateException("No details found on the IMDb page")
+        return MediaMeta(
+            title = title, year = year, rating = rating, overview = overview, posterUrl = poster, runtime = runtime,
+            certificate = cert, genres = genres, cast = cast, imdbId = imdbId, tmdbType = if (series) "tv" else "movie",
+        )
+    }
+
+    /** Best-effort trailer: the first result of a YouTube search (flagged to the user so it gets checked). */
+    suspend fun youtubeTrailer(title: String, year: String): String {
+        val html = get("https://www.youtube.com/results?search_query=" + URLEncoder.encode("$title $year official trailer".trim(), "UTF-8"))
+        val id = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"").find(html)?.groupValues?.get(1) ?: return ""
+        return "https://www.youtube.com/watch?v=$id"
+    }
+}
+
 /** Trailer, backdrop and fallback details from TMDB (needs the user's own free key). */
 object Tmdb {
     private const val BASE = "https://api.themoviedb.org/3"
@@ -160,31 +319,51 @@ object Tmdb {
     }
 }
 
-/** IMDb first (OMDb), TMDB second: poster, rating, runtime, year, certificate, genres, cast, trailer. */
+/** IMDb first (read directly, no key), OMDb / TMDB (keys optional) as fallback and for trailer + backdrop. */
 object MetaLookup {
     private val imdbIdRegex = Regex("tt\\d{6,10}")
 
     suspend fun search(omdbKey: String, tmdbKey: String, query: String): List<MediaMeta> {
         // an IMDb link or id (…/title/tt1375666/) is accepted directly
         imdbIdRegex.find(query)?.value?.let { return listOf(MediaMeta(title = it, imdbId = it)) }
+        val haveKeys = omdbKey.isNotBlank() || tmdbKey.isNotBlank()
+        try {
+            val r = Imdb.suggest(query)
+            if (r.isNotEmpty()) return r
+        } catch (e: Exception) {
+            if (!haveKeys) throw e
+        }
         return when {
             omdbKey.isNotBlank() -> Omdb.search(omdbKey, query)
             tmdbKey.isNotBlank() -> Tmdb.search(tmdbKey, query)
-            else -> throw IllegalStateException("Add an OMDb (IMDb) or TMDB API key in TV Settings first.")
+            else -> emptyList()
         }
     }
 
     suspend fun complete(omdbKey: String, tmdbKey: String, pick: MediaMeta): MediaMeta {
         var m = pick
-        if (omdbKey.isNotBlank() && m.imdbId.isNotBlank()) {
-            Omdb.details(omdbKey, m.imdbId)?.let { m = merge(it, m) }
+        var imdbError: String? = null
+        if (m.imdbId.isNotBlank()) {
+            try {
+                m = merge(Imdb.scrape(m.imdbId), m)
+            } catch (e: Exception) {
+                imdbError = e.message ?: "IMDb could not be read"
+            }
+            if (omdbKey.isNotBlank()) {
+                try { Omdb.details(omdbKey, m.imdbId)?.let { m = merge(m, it) } } catch (e: Exception) { /* optional */ }
+            }
         }
         if (tmdbKey.isNotBlank()) {
-            try {
-                Tmdb.extra(tmdbKey, m)?.let { m = merge(m, it) }
-            } catch (e: Exception) {
-                // TMDB is only the second source: keep what we already have
-            }
+            try { Tmdb.extra(tmdbKey, m)?.let { m = merge(m, it) } } catch (e: Exception) { /* optional */ }
+        }
+        if (m.trailerUrl.isBlank() && m.title.isNotBlank() && !imdbIdRegex.matches(m.title)) {
+            try { m = m.copy(trailerUrl = Imdb.youtubeTrailer(m.title, m.year)) } catch (e: Exception) { /* optional */ }
+        }
+        if (imdbIdRegex.matches(m.title) || (m.overview.isBlank() && m.rating.isBlank() && m.posterUrl.isBlank())) {
+            throw IllegalStateException(
+                (imdbError?.let { "IMDb: $it. " } ?: "No details were found. ") +
+                    "Add an OMDb or TMDB key in TV Settings as a fallback, or fill the details by hand."
+            )
         }
         return m
     }
