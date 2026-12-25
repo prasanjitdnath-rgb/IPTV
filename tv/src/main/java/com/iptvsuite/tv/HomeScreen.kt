@@ -312,7 +312,7 @@ fun HomeScreen(
                                 item(key = "empty") {
                                     EmptyHint(
                                         if (query.isBlank()) "Nothing here yet" else "No results for \"$query\"",
-                                        if (query.isBlank()) "Add channels and videos from the Smart TV Controller app." else "Try a different search.",
+                                        if (query.isBlank()) "Add channels and videos from the TV Server app." else "Try a different search.",
                                     )
                                 }
                             }
@@ -563,7 +563,7 @@ private fun LiveGuide(
         if (channels.isEmpty()) {
             EmptyHint(
                 if (query.isBlank()) "No live channels" else "No channels match \"$query\"",
-                if (query.isBlank()) "Mark favourite channels in the Smart TV Controller app." else "Try a different search.",
+                if (query.isBlank()) "Mark favourite channels in the TV Server app." else "Try a different search.",
             )
         } else {
             LazyColumn(
@@ -679,7 +679,7 @@ private fun PosterGrid(
         item(key = "grid-h") { SectionHeader(title, items.size, accent) }
         if (items.isEmpty()) {
             item(key = "grid-empty") {
-                EmptyHint(if (query.isBlank()) "Nothing here yet" else "No results for \"$query\"", "Add videos from the Smart TV Controller app.")
+                EmptyHint(if (query.isBlank()) "Nothing here yet" else "No results for \"$query\"", "Add videos from the TV Server app.")
             }
         } else {
             val rows = items.chunked(cols)

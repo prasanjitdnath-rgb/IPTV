@@ -5,7 +5,7 @@ Two Android apps that share one MySQL database:
 | App | Module | Package | What it does |
 |---|---|---|---|
 | **Smart TV** (Android TV / Google TV) | `:tv` | `com.iptvsuite.tv` | Home screen with **Movies & Videos** row + **Favourite Channels** grid, search, full-screen player (OK = play/pause, BACK = home) |
-| **Smart TV Controller** (phone/tablet) | `:mobile` | `com.iptvsuite.mobile` | Add/remove IPTV links · star favourite channels · add/edit/delete movie links · change every TV setting |
+| **TV Server** (phone/tablet) | `:mobile` | `com.iptvsuite.mobile` | Add/remove IPTV links · star favourite channels · add/edit/delete movie links · change every TV setting |
 | shared | `:core` | `com.iptvsuite.core` | MySQL (JDBC) layer, M3U parser, models, icons |
 
 Tables are created automatically on first launch (see `schema.sql`), and the default playlist
@@ -33,7 +33,7 @@ or run `./gradlew :tv:assembleDebug :mobile:assembleDebug`.
 
 ## How the two apps work together
 
-**Smart TV Controller (phone) = admin.** Only you use it, to add and manage content: IPTV links, favourite channel lists, movies, web series (seasons + episodes), and the look/limits/language settings of the TV app. It can also play any channel, movie or episode to test that the link works.
+**TV Server (phone) = admin.** Only you use it, to add and manage content: IPTV links, favourite channel lists, movies, web series (seasons + episodes), and the look/limits/language settings of the TV app. It can also play any channel, movie or episode to test that the link works.
 
 **Smart TV (TV) = viewer app.** Any number of people can install it on their own TV. Each TV only *reads* the shared MySQL database, checks one tiny revision number every 30 seconds to notice admin changes, and keeps its own watch history ("Continue watching", resume positions) on the TV itself — so viewers never affect each other.
 
@@ -51,6 +51,16 @@ A single PHP file for managing movies, videos and web series (with seasons and e
 4. Optional free keys add a fallback when IMDb blocks the request, plus backdrops: `OMDB_KEY` (omdbapi.com) and `TMDB_KEY` (themoviedb.org).
 
 IMDb's terms don't allow automated access and it uses bot protection, so this can stop working or be blocked at any time (especially from web hosts; a phone on mobile data is usually fine). Use it for the occasional title, not for bulk imports. The phone app has the same auto-fill.
+
+## Smart video links
+
+In **Video URL** (movies and episodes) you can paste almost any kind of link and the apps work out how to play it:
+- a direct file or stream (`.mp4`, `.mkv`, `.m3u8`, `.mpd` …) — plays as it is;
+- a YouTube link — YouTube's own player;
+- a Facebook, Vimeo or Dailymotion link — the site's embedded player (public videos only);
+- **any web page that has a video** — the app opens the page, finds the video (video tags, `og:video`, scripts, players inside iframes) and plays it. If the page builds its player with JavaScript, a hidden browser opens the page, taps play and catches the stream.
+
+The web admin's **Check link** button shows what will happen. Not supported: DRM-protected video and videos behind a login. Only use links to content you have the right to watch.
 
 ## YouTube links
 

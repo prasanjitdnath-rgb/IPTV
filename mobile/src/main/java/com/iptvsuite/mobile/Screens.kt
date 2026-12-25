@@ -82,6 +82,7 @@ import com.iptvsuite.core.IptvSource
 import com.iptvsuite.core.MediaMeta
 import com.iptvsuite.core.TvSettings
 import com.iptvsuite.core.VideoItem
+import com.iptvsuite.core.VideoLinks
 import com.iptvsuite.core.YouTube
 import kotlinx.coroutines.delay
 import java.net.URLEncoder
@@ -539,11 +540,12 @@ private fun VideoDialog(initial: VideoItem, vm: MainViewModel, onDismiss: () -> 
                 )
                 if (kind == KIND_MOVIE) {
                     OutlinedTextField(
-                        video, { video = it }, label = { Text("Video play URL (direct link or YouTube)") }, singleLine = true,
+                        video, { video = it }, label = { Text("Video URL (file, YouTube, Facebook or any page)") }, singleLine = true,
                         isError = video.isNotBlank() && !videoOk,
                         supportingText = {
                             if (video.isNotBlank() && !videoOk) Text("Must start with http:// or https://")
                             else if (YouTube.isYouTube(video)) Text("YouTube link detected")
+                            else if (videoOk && !VideoLinks.hasMediaExtension(video)) Text("Web page link: the app finds the video when it plays")
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
                     )

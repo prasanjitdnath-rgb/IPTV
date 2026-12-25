@@ -200,7 +200,7 @@ class MultiViewActivity : ComponentActivity() {
             Spacer(Modifier.height(16.dp))
             if (candidates.size < 2) {
                 Text(
-                    "You need at least two favourite channels. Add some in the Smart TV Controller app.",
+                    "You need at least two favourite channels. Add some in the TV Server app.",
                     color = Palette.textMuted, fontSize = 18.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 60.dp),
                 )
             } else {

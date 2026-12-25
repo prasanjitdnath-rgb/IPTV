@@ -1,5 +1,6 @@
 package com.iptvsuite.tv
 
+import android.content.Intent
 import android.database.sqlite.SQLiteException
 import android.os.Bundle
 import android.os.Handler
@@ -76,6 +77,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.iptvsuite.core.HistoryItem
+import com.iptvsuite.core.LinkResolver
+import com.iptvsuite.core.MediaSniffer
+import com.iptvsuite.core.Playable
+import com.iptvsuite.core.VideoLinks
 import com.iptvsuite.core.YouTube
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -145,6 +150,8 @@ class PlayerActivity : ComponentActivity() {
     private var resumePositionMs = 0L
     private var resumePending = false
     private var progressSaveJob: Job? = null
+    private var resolveJob: Job? = null
+    private lateinit var httpFactory: DefaultHttpDataSource.Factory
     private var sleepJob: Job? = null
     private val seekHandler = Handler(Looper.getMainLooper())
     private var pendingArrowDirection: Int? = null
@@ -170,14 +177,14 @@ class PlayerActivity : ComponentActivity() {
         queue = parseQueue(intent.getStringExtra(EXTRA_QUEUE).orEmpty())
         queueIndex = intent.getIntExtra(EXTRA_QUEUE_INDEX, 0)
 
-        val http = DefaultHttpDataSource.Factory()
+        httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setUserAgent("Mozilla/5.0 (Linux; Android 12; SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36")
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
 
         val exo = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(httpFactory))
             .build()
         player = exo
 
@@ -294,11 +301,59 @@ class PlayerActivity : ComponentActivity() {
         playing = true
         resumePending = !isLive
         resumePositionMs = if (isLive || restart) 0L else (readSavedPosition(url) ?: startAt)
-        exo.setMediaItem(MediaItem.fromUri(url))
+        resolveJob?.cancel()
+        if (!isLive && !VideoLinks.hasMediaExtension(url)) {
+            // a web page, Facebook / Vimeo link or unknown link: find the real video first
+            exo.stop()
+            resolveJob = lifecycleScope.launch { resolveAndPlay(newTitle, url, image, restart, startAt) }
+            hudTick++
+            return
+        }
+        beginPlayback(exo, url, emptyMap(), isLive)
+    }
+
+    private fun beginPlayback(exo: ExoPlayer, playUrl: String, headers: Map<String, String>, isLive: Boolean) {
+        httpFactory.setDefaultRequestProperties(headers)   // Referer / cookies some sites require
+        exo.setMediaItem(MediaItem.fromUri(playUrl))
         exo.prepare()
         exo.playWhenReady = isLive
         if (isLive) recordHistory()   // channels appear under "Recently watched" right away
         hudTick++
+    }
+
+    /** Finds the real video behind a pasted link (page, Facebook, Vimeo, YouTube embed …) and plays it. */
+    private suspend fun resolveAndPlay(newTitle: String, url: String, image: String, restart: Boolean, startAt: Long) {
+        val r = withContext(Dispatchers.IO) { runCatching { LinkResolver.resolve(url) }.getOrNull() }
+        val exo = player ?: return
+        when (r) {
+            is Playable.Direct -> beginPlayback(exo, r.url, r.headers, false)
+            is Playable.YouTubeVideo -> {
+                startActivity(
+                    playerIntent(
+                        this, newTitle, "https://www.youtube.com/watch?v=${r.id}", false, image,
+                        startAt = startAt, restart = restart, mediaId = mediaId, queue = queue, queueIndex = queueIndex,
+                    )
+                )
+                finish()
+            }
+            is Playable.Embed -> {
+                startActivity(
+                    Intent(this, EmbedActivity::class.java)
+                        .putExtra(EmbedActivity.EXTRA_URL, r.url).putExtra(EmbedActivity.EXTRA_TITLE, newTitle)
+                )
+                finish()
+            }
+            is Playable.NeedsSniff -> {
+                val hit = MediaSniffer.sniff(this, r.pageUrl)
+                if (hit != null) {
+                    beginPlayback(exo, hit.url, hit.headers, false)
+                } else {
+                    buffering = false
+                    error = "Couldn't find a playable video on this page."
+                }
+            }
+            null -> beginPlayback(exo, url, emptyMap(), false)   // could not analyse it: just try it as a file
+        }
     }
 
     private fun zap(delta: Int) {
@@ -387,8 +442,7 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> {
                 if (error != null) {
                     error = null
-                    p.prepare()
-                    p.play()
+                    startMedia(title, videoUrl, live, imageUrl)   // looks the video up again
                 } else if (p.playWhenReady) p.pause() else p.play()
                 hudTick++
                 true

@@ -21,7 +21,15 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.ui.PlayerView
+import com.iptvsuite.core.LinkResolver
+import com.iptvsuite.core.MediaSniffer
+import com.iptvsuite.core.Playable
+import com.iptvsuite.core.VideoLinks
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.iptvsuite.core.YouTube
 
 /** Starts the admin test player. */
@@ -107,9 +115,42 @@ class PlayerActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
 
-        exo.setMediaItem(MediaItem.fromUri(url))
-        exo.prepare()
-        exo.playWhenReady = true
+        fun begin(playUrl: String, headers: Map<String, String>) {
+            http.setDefaultRequestProperties(headers)
+            exo.setMediaItem(MediaItem.fromUri(playUrl))
+            exo.prepare()
+            exo.playWhenReady = true
+        }
+
+        val live = intent.getBooleanExtra(EXTRA_LIVE, false)
+        if (live || VideoLinks.hasMediaExtension(url)) {
+            begin(url, emptyMap())
+        } else {
+            // a web page, Facebook / Vimeo link or unknown link: find the real video first
+            Toast.makeText(this, "Looking for the video…", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                when (val r = withContext(Dispatchers.IO) { runCatching { LinkResolver.resolve(url) }.getOrNull() }) {
+                    is Playable.Direct -> begin(r.url, r.headers)
+                    is Playable.YouTubeVideo -> {
+                        openPlayer(this@PlayerActivity, title, "https://www.youtube.com/watch?v=${r.id}", false)
+                        finish()
+                    }
+                    is Playable.Embed -> {
+                        startActivity(
+                            Intent(this@PlayerActivity, EmbedActivity::class.java)
+                                .putExtra(EmbedActivity.EXTRA_URL, r.url).putExtra(EmbedActivity.EXTRA_TITLE, title)
+                        )
+                        finish()
+                    }
+                    is Playable.NeedsSniff -> {
+                        val hit = MediaSniffer.sniff(this@PlayerActivity, r.pageUrl)
+                        if (hit != null) begin(hit.url, hit.headers)
+                        else Toast.makeText(this@PlayerActivity, "Couldn't find a playable video on this page.", Toast.LENGTH_LONG).show()
+                    }
+                    null -> begin(url, emptyMap())
+                }
+            }
+        }
     }
 
     override fun onStop() {

@@ -25,22 +25,7 @@ object YouTube {
     private val idRegex = Regex("^[A-Za-z0-9_-]{11}$")
 
     /** Returns the 11-character video id for watch / youtu.be / shorts / embed / live links, else null. */
-    fun extractId(url: String): String? {
-        val u = try { URI(url.trim()) } catch (e: Exception) { return null }
-        val host = (u.host ?: return null).lowercase().removePrefix("www.").removePrefix("m.").removePrefix("music.")
-        val segs = (u.path ?: "").split('/').filter { it.isNotEmpty() }
-        val id: String? = when (host) {
-            "youtu.be" -> segs.firstOrNull()
-            "youtube.com", "youtube-nocookie.com" -> when (segs.firstOrNull()) {
-                "watch" -> (u.rawQuery ?: "").split('&').map { it.split('=', limit = 2) }
-                    .firstOrNull { it[0] == "v" }?.getOrNull(1)
-                "embed", "shorts", "live", "v" -> segs.getOrNull(1)
-                else -> null
-            }
-            else -> null
-        }
-        return id?.takeIf { idRegex.matches(it) }
-    }
+    fun extractId(url: String): String? = extractYouTubeId(url)
 
     fun isYouTube(url: String): Boolean = extractId(url) != null
 
